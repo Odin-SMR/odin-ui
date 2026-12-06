@@ -1,3 +1,4 @@
+import { Alert, Box } from "@mui/material";
 import { useFrequencyModeData, type TimelineCount } from "../hooks/Level1Stats";
 import { FrequencyTimelinePlot } from "./StackedBarPlot";
 
@@ -6,5 +7,14 @@ type Props = { year: number | null; level2: GroupedRow[] };
 
 export default function StackedBarPlotCompare({ year, level2 }: Props) {
   const { series, loading, error } = useFrequencyModeData(year);
+  if (error && level2.some(row => Object.entries(row).some(([key, value]) => key !== "group" && value !== null))) {
+    const modes = Array.from(new Set(level2.flatMap(row => Object.keys(row).filter(key => key !== "group"))));
+    return <><Alert severity="warning">Level 1 statistics unavailable: {error}</Alert>
+      <Box sx={{ overflowX: "auto", mt: 2 }}><table>
+        <caption>Available monthly Level 2 scan counts · {year}</caption>
+        <thead><tr><th scope="col">Month</th>{modes.map(mode => <th scope="col" key={mode}>FM {mode}</th>)}</tr></thead>
+        <tbody>{level2.map(row => <tr key={row.group}><th scope="row">{row.group}</th>{modes.map(mode => <td key={mode}>{row[mode] ?? "Missing"}</td>)}</tr>)}</tbody>
+      </table></Box></>;
+  }
   return <FrequencyTimelinePlot data={series} loading={loading} error={error} level2={level2} />;
 }

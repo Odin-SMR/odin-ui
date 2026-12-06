@@ -1,4 +1,5 @@
 // Navigation, progressive disclosure and responsive acceptance against local assets.
+import { servePublicCalendar, statisticsHeaders } from "./public-calendar-fixture.mjs";
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { launchBrowser } from './browser-launcher.mjs';
@@ -20,9 +21,9 @@ try {
       if (url.origin !== new URL(origin).origin) return route.abort();
       if (!/^\/(rest_api|api)\//.test(url.pathname)) return route.continue();
       receipt.requests.push(url.pathname);
-      if (url.pathname === '/rest_api/v5/statistics/freqmode/timeline/') return route.fulfill({json: { Years: [2014, 2015], Data: { '1': [[2014, 100], [2015, 200]] } }});
+      if (url.pathname === '/rest_api/v5/statistics/freqmode/timeline/') return route.fulfill({headers: statisticsHeaders, json: { Years: [2014, 2015], Data: { '1': [[2014, 100], [2015, 200]] } }});
       if (url.pathname === '/api/calendar') return route.fulfill({json: [{ day: '2015-01-11', freqmode: 1, count: 1 }]});
-      if (url.pathname.startsWith('/rest_api/v5/period_info/')) return route.fulfill({json: {Type: 'period_info', Count: 1, Data: [{Date:'2015-01-11', Backend:'AC2', FreqMode:1, NumScan:1, URL:'/'}]}});
+      if (await servePublicCalendar(route)) return;
       return route.fulfill({status:503, json:{detail:'No fixture'}});
     });
     const page = await context.newPage();

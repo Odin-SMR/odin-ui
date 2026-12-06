@@ -80,7 +80,7 @@ export function timelineStack(groups: number[], keys: string[], count: (group: n
 
 const emptySeries = (year: number | null): TimelineResponse => year === null
   ? { Data: {}, Years: [] } : { Data: {}, Months: [], Year: year };
-type RequestState = { year: number | null; series: TimelineResponse; loading: boolean; error: string | null };
+type RequestState = { manifestUrl?: string; year: number | null; series: TimelineResponse; loading: boolean; error: string | null };
 
 export function useFrequencyModeData(year: number | null) {
   const [state, setState] = useState<RequestState>({ year, series: emptySeries(year), loading: true, error: null });
@@ -100,7 +100,12 @@ export function useFrequencyModeData(year: number | null) {
         if (!result.success) throw new Error(result.error.issues.some((issue) => issue.message === integerRangeError)
           ? integerRangeError : "Statistics returned an unsupported timeline format.");
         if (year !== null && "Year" in result.data && result.data.Year !== year) throw new Error("Statistics returned a different observation year.");
-        if (!controller.signal.aborted) setState({ year, series: result.data, loading: false, error: null });
+        const release = response.headers.get("X-Odin-Release");
+        const hash = response.headers.get("X-Odin-Statistics-Manifest-SHA256");
+        if (response.headers.get("X-Odin-Source") !== "s3-statistics" || !release || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(release) || !hash || !/^[a-f0-9]{64}$/.test(hash)) {
+          throw new Error("Statistics returned an unverified S3 snapshot.");
+        }
+        if (!controller.signal.aborted) setState({ year, series: result.data, loading: false, error: null, manifestUrl: `/level1-data/${release}/manifest.json` });
       } catch (error) {
         if (!controller.signal.aborted) setState({ year, series: emptySeries(year), loading: false,
           error: error instanceof Error ? error.message : "Statistics could not be loaded." });

@@ -1,5 +1,6 @@
 // Run against a local Vite server: ODIN_UI_URL=http://127.0.0.1:5176 node tests/statistics-tooltips.browser.mjs
 // All statistics responses are deterministic fixtures; no scientific requests reach production.
+import { statisticsHeaders } from "./public-calendar-fixture.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { launchBrowser } from "./browser-launcher.mjs";
@@ -28,7 +29,7 @@ const fixtureRoute = async (route) => {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
   if (url.pathname === "/rest_api/v5/statistics/freqmode/timeline/") {
-    return route.fulfill({ json: url.searchParams.has("year") ? monthly : annual });
+    return route.fulfill({ headers: statisticsHeaders, json: url.searchParams.has("year") ? monthly : annual });
   }
   if (url.pathname === "/api/stats") {
     const mode = Number(url.searchParams.get("fm"));

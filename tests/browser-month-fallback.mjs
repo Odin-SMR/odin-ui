@@ -1,5 +1,6 @@
 // Month selection with actual native controls and a simulated unsupported-month
 // text fallback. Scientific responses are local fixtures; no downloads required.
+import { servePublicCalendar } from "./public-calendar-fixture.mjs";
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { launchBrowser } from './browser-launcher.mjs';
@@ -27,12 +28,12 @@ try {
       };
     });
     const requests = [];
-    await context.route('**/*', route => {
+    await context.route('**/*', async route => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) { receipt.blocked.push(url.href); return route.abort(); }
       if (!/^\/(rest_api|api)\//.test(url.pathname)) return route.continue();
       requests.push(url.pathname + url.search);
-      if (url.pathname.startsWith('/rest_api/v5/period_info/')) return route.fulfill({ json: { Type: 'period_info', Count: 0, Data: [] } });
+      if (await servePublicCalendar(route, { calendarRows: [] })) return;
       if (url.pathname === '/api/calendar') {
         const month = `${url.searchParams.get('year')}-${url.searchParams.get('month').padStart(2, '0')}`;
         return route.fulfill({ json: [11, 12].map(day => ({ day: `${month}-${day}`, freqmode: 1, count: 1 })) });

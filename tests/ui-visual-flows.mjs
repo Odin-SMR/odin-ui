@@ -1,4 +1,5 @@
 // Fixture-only touch/keyboard and archive acceptance. Reuse a running local Vite server.
+import { servePublicCalendar } from "./public-calendar-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -34,6 +35,7 @@ try {
       if (url.origin !== new URL(origin).origin) { receipt.blocked.push(url.href); return route.abort(); }
       if (!url.pathname.startsWith("/rest_api/") && !url.pathname.startsWith("/api/")) return route.continue();
       receipt.requests.push({ width, url: url.pathname + url.search, pending });
+      if (await servePublicCalendar(route)) return;
       const isPilot = url.pathname.includes("/pilot/");
       const fixtures = isPilot ? pilot : archive;
       if (isPilot && !url.pathname.endsWith("/status")) {
@@ -49,9 +51,6 @@ try {
       if (url.pathname === "/api/calendar") fixture = { body: [{ day: "2015-01-11", freqmode: 1, count: 2 }], headers: {} };
       if (url.pathname === "/api/scans") fixture = { body: [{ scanid: 1000, lat: 30, lon: 190 }, { scanid: 1001, lat: -10, lon: 10 }], headers: {} };
       if (url.pathname === "/api/products") fixture = { body: [{ name: "O3 touch fixture", scanid: Number(url.searchParams.get("scanid")), data: profileData }], headers: {} };
-      if (url.pathname.startsWith("/rest_api/v5/period_info/")) fixture = { body: { Type: "period_info", Count: 1, Data: [{ Date: "2015-01-11", Backend: "AC2", FreqMode: 1, NumScan: 1, URL: "/" }] }, headers: {} };
-      if (url.pathname.startsWith("/rest_api/v5/freqmode_info/")) fixture = { body: { Type: "Log", Count: 1, Data: [{ ScanID: 1000, DateTime: "2015-01-11T12:08:24Z", LatStart: 30, LonStart: 190, SunZD: 75.2, Quality: 0 }] }, headers: {} };
-      if (url.pathname.startsWith("/rest_api/v5/level1/") && url.pathname.endsWith("/L1b/")) fixture = { body: archive.l1b.body, headers: {} };
       if (!fixture) { receipt.blocked.push(url.pathname + url.search); return route.abort(); }
       const body = pending && url.pathname.endsWith("/status") ? { ...fixture.body, ready: false, status: "validating", tables: {} } : fixture.body;
       return route.fulfill({ status: fixture.status ?? 200, headers: { ...Object.fromEntries(Object.entries(fixture.headers).filter(([key]) => key.toLowerCase() !== "content-length")), "content-type": "application/json" }, body: JSON.stringify(body, (_, value) => Object.is(value, -0) ? JSON.rawJSON("-0.0") : value) });

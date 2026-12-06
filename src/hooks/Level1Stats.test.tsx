@@ -79,15 +79,23 @@ function Harness({ year }: { year: number | null }) {
 const render = async (year: number | null) => {
   await act(async () => { root.render(<Harness year={year} />); await new Promise((resolve) => setTimeout(resolve, 10)); });
 };
+const headers = { "X-Odin-Source": "s3-statistics", "X-Odin-Release": "fixture-stats", "X-Odin-Statistics-Manifest-SHA256": "a".repeat(64) };
 const state = () => JSON.parse(container.textContent ?? "{}");
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
-describe("default PostgreSQL timeline loading and failure behavior", () => {
+describe("public mission timeline loading and failure behavior", () => {
   it("uses the unchanged source route and keeps valid NULL/negative counts", async () => {
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ Data: { "null": [[2015, null]], "999": [[2015, -3]], "1": [[2015, 0]] }, Years: [2015] })));
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ Data: { "null": [[2015, null]], "999": [[2015, -3]], "1": [[2015, 0]] }, Years: [2015] }), { headers }));
     vi.stubGlobal("fetch", fetch); await render(null);
     expect(fetch.mock.calls[0][0]).toBe("/rest_api/v5/statistics/freqmode/timeline/");
+    expect(state().manifestUrl).toBe("/level1-data/fixture-stats/manifest.json");
     expect(state()).toMatchObject({ loading: false, error: null, series: { Data: { "null": [[2015, null]], "999": [[2015, -3]], "1": [[2015, 0]] } } });
+  });
+  it("rejects statistics with absent S3 provenance", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ Years: [2015], Data: {} }))));
+    await render(null);
+    expect(state().error).toContain("unverified S3 snapshot");
+    expect(state().manifestUrl).toBeUndefined();
   });
   it("starts with genuine loading and no synthetic zero observation", async () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); await render(null);
@@ -111,7 +119,7 @@ describe("default PostgreSQL timeline loading and failure behavior", () => {
   });
   it("aborts stale year requests and never replaces the newer response", async () => {
     let resolveOld: (response: Response) => void = () => {};
-    const fetch = vi.fn((url: string) => url.endsWith("2015") ? new Promise<Response>((resolve) => { resolveOld = resolve; }) : Promise.resolve(new Response(JSON.stringify({ Year: 2016, Months: [1], Data: { "1": [[1, 7]] } }))));
+    const fetch = vi.fn((url: string) => url.endsWith("2015") ? new Promise<Response>((resolve) => { resolveOld = resolve; }) : Promise.resolve(new Response(JSON.stringify({ Year: 2016, Months: [1], Data: { "1": [[1, 7]] } }), { headers })));
     vi.stubGlobal("fetch", fetch); await render(2015); await render(2016);
     expect(fetch.mock.calls[1][0]).toBe("/rest_api/v5/statistics/freqmode/timeline/?year=2016");
     await act(async () => { resolveOld(new Response(JSON.stringify({ Year: 2015, Months: [1], Data: { "1": [[1, 999]] } }))); await Promise.resolve(); });

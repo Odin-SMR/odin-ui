@@ -86,8 +86,8 @@ export function frequencyAxis(minimum: number, maximum: number, plotWidth: numbe
   return { reference: null, ticks: absolute };
 }
 
-export function saveJson(value: unknown, filename: string) {
-  const objectUrl = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+export function saveJson(value: unknown, filename: string, encode = (input: unknown) => JSON.stringify(input, null, 2)) {
+  const objectUrl = URL.createObjectURL(new Blob([encode(value)], { type: "application/json" }));
   const link = document.createElement("a");
   link.href = objectUrl; link.download = filename;
   document.body.appendChild(link); link.click(); link.remove();

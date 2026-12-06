@@ -139,7 +139,13 @@ export function DataApi() {
       <Box component="section" aria-labelledby="level1-api" sx={{ mb: 4, maxWidth: "90ch" }}>
         <Typography id="level1-api" component="h2" variant="h5" gutterBottom>Level 1 · Calibrated spectra</Typography>
         <Typography color="text.secondary">
-          The Level 1 calendar and spectrum views use the v5 API on this site.
+          The public v5 API serves mission-wide calendar counts from a verified S3 snapshot.
+          Scan lists, logs and spectra are available from the S3 export during full-mission validation.
+          Keep the <code>X-Odin-Source</code>, <code>X-Odin-Release</code> and <code>X-Odin-Manifest-SHA256</code> headers with each science download.
+          For scans and spectra, <code>s3-parquet-export</code> with <code>X-Odin-Validation: pending</code> identifies data awaiting validation and
+          {" "}<code>s3-parquet-migration</code> identifies the validated archive.
+          Pass the returned release as <code>release_id</code> on further requests to the same dataset.
+          The calendar snapshot has its own release identifier.
           GET responses use a <code>Type</code>, <code>Count</code> and <code>Data</code> envelope.
           Field names and paths are case-sensitive; keep the trailing slash on these routes.
           {" "}<Link href={`${l1Root}/spec`} target="_blank" rel="noopener noreferrer">Level 1 OpenAPI specification (JSON, new tab)</Link>.
@@ -148,7 +154,7 @@ export function DataApi() {
         <EndpointList endpoints={l1Endpoints} />
         <CopyableCode text={`${l1Root}/period_info/2015/1/11/?length=1`} label="Level 1 discovery example" />
         <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
-          Append the paths to the Level 1 root and replace the values in braces.
+          Append the paths to the Level 1 root and replace the values in braces. Pass the discovered instrument as the backend parameter on scan, log and spectrum requests.
           Preserve <code>ScanID</code>, <code>FreqMode</code>, <code>Backend</code>, <code>Version</code> and <code>Quality</code> wherever returned.
           Do not assume that <code>Count</code> is a pagination total or that <code>Data</code> is always an array.
           Use short date windows. Calendar counts and scan lists come from separate catalogues and can differ.
@@ -173,10 +179,14 @@ export function DataApi() {
           and pass the <code>Backend</code> returned by discovery as the <code>backend</code> parameter
           on scan, log and spectrum requests. Choose dates and modes within the reported coverage;
           spectra require a backend listed in <code>serving.spectra_backends</code>.
-          Calendar requests allow 1–366 days. HTTP 409 means the pinned release changed;
-          503 means the archive or a required dependency is unavailable, not an empty result.
-          The API returns JSON;
-          these routes are not direct Parquet downloads.
+          Calendar requests allow 1–366 days. HTTP 409 means the pinned release changed.
+          HTTP 503 means the archive or a required dependency is unavailable.
+          The API returns JSON and identifies its archive source and release in the HTTP headers.
+        </Typography>
+        <Typography color="text.secondary" variant="body2" sx={{ mt: 2 }}>
+          The <Link component={RouterLink} to="/migration-pilot">one-day archive</Link> publishes observations for 11 January 2015 UTC.
+          Check <Link href="/rest_api/pilot/v1/status">pilot status</Link> for its validated release identifier and frequency modes.
+          Use the same route shapes under <code>/rest_api/pilot/v1</code> with the pilot release identifier and a one-day calendar request.
         </Typography>
       </Box>
       <Divider sx={{ mb: 4 }} />

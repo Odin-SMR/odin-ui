@@ -1,5 +1,5 @@
 import { InspectMenu } from "./InspectMenu";
-import { MenuItem, Popper, Stack, TextField } from "@mui/material";
+import { Link, MenuItem, Popper, Stack, TextField } from "@mui/material";
 import { AxisBottom, AxisLeft } from "@visx/axis";
 import { Group } from "@visx/group";
 import { useParentSize } from "@visx/responsive";
@@ -211,6 +211,9 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
 }
 
 export default function StackedBarPlot({ updateYear }: { updateYear?: (year: number) => void }) {
-  const { series, loading, error } = useFrequencyModeData(null);
-  return <FrequencyTimelinePlot data={series} loading={loading} error={error} updateYear={updateYear} />;
+  const { series, loading, error, manifestUrl } = useFrequencyModeData(null);
+  return <>
+    {manifestUrl && <Link href={manifestUrl} variant="body2">Level 1 statistics manifest</Link>}
+    <FrequencyTimelinePlot data={series} loading={loading} error={error} updateYear={updateYear} />
+  </>;
 }

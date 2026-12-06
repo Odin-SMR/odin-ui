@@ -1,5 +1,6 @@
 // Real mouse/keyboard acceptance for controls shared by the L1 spectrum and map.
 // Scientific HTTP responses are fixtures; external requests are blocked.
+import { servePublicCalendar } from "./public-calendar-fixture.mjs";
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { launchBrowser } from './browser-launcher.mjs';
@@ -21,16 +22,12 @@ Object.assign(receipt, { browser: browser.version(), browserName: process.env.OD
 let page;
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: 'Europe/Stockholm' });
-  await context.route('**/*', route => {
+  await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) { receipt.blocked.push(url.href); return route.abort(); }
     if (!/^\/(rest_api|api)\//.test(url.pathname)) return route.continue();
-    let body;
-    if (url.pathname.startsWith('/rest_api/v5/period_info/')) body = { Type: 'period_info', Count: 1, Data: [{ Date: '2015-01-11', Backend: 'AC2', FreqMode: 1, NumScan: 1, URL: '/' }] };
-    else if (url.pathname.startsWith('/rest_api/v5/freqmode_info/')) body = { Type: 'Log', Count: 1, Data: [{ ScanID: 1000, DateTime: '2015-01-11T12:08:24Z', LatStart: 30, LonStart: 10, SunZD: 75.2, Quality: 0 }] };
-    else if (url.pathname.endsWith('/L1b/')) body = { Type: 'L1b', Count: 5, Data: data };
-    else { receipt.blocked.push(url.href); return route.abort(); }
-    return route.fulfill({ json: body });
+    if (await servePublicCalendar(route, { spectrum: data, scanRows: [{ ScanID: 1000, DateTime: "2015-01-11T12:08:24Z", LatStart: 30, LonStart: 10, SunZD: 75.2, Quality: 0 }] })) return;
+    receipt.blocked.push(url.href); return route.abort();
   });
   page = await context.newPage();
   page.setDefaultTimeout(10000);

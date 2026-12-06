@@ -1,5 +1,6 @@
 // Local, deterministic UI acceptance. Scientific requests never reach a live API.
 // Start npm run dev, then run: node tests/ui-browser-smoke.mjs
+import { servePublicCalendar, statisticsHeaders } from "./public-calendar-fixture.mjs";
 import assert from "node:assert/strict";
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -29,6 +30,7 @@ receipt.browser = browser.version();
 const context = await browser.newContext({ viewport: { width: 390, height: 1000 }, timezoneId: "Europe/Stockholm" });
 let failure = false;
 let pending = false;
+let missionPending = false;
 const requests = [];
 await context.route("**/*", async (route) => {
   const url = new URL(route.request().url());
@@ -36,6 +38,16 @@ await context.route("**/*", async (route) => {
   if (!url.pathname.startsWith("/rest_api/") && !url.pathname.startsWith("/api/")) return route.continue();
   requests.push(url.pathname + url.search);
   if (failure) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "Local test outage" }) });
+  if (missionPending && url.pathname === "/rest_api/migration/v1/status") {
+    return route.fulfill({ status: 503, json: { detail: "Status offline" } });
+  }
+  if (await servePublicCalendar(route, { spectrum, provisional: missionPending, calendarRows: [
+    { Date: "2015-01-11", Backend: "AC2", FreqMode: 1, NumScan: 2 },
+    { Date: "2015-01-12", Backend: "AC1", FreqMode: 2, NumScan: 7 },
+  ], scanRows: [
+    { ScanID: 1000, DateTime: "2015-01-11T12:08:24Z", LatStart: 30, LonStart: -10, SunZD: 75.2, Quality: 0 },
+    { ScanID: 1001, DateTime: "2015-01-11T13:08:24Z", LatStart: 95, LonStart: 400, SunZD: 85, Quality: 1 },
+  ] })) return;
   const fixtures = url.pathname.includes("/pilot/") ? pilot : contract;
   const fixture = Object.values(fixtures).find((value) => value.url === url.pathname + url.search);
   if (fixture) {
@@ -45,15 +57,12 @@ await context.route("**/*", async (route) => {
   let body;
   if (url.pathname === "/rest_api/v5/statistics/freqmode/timeline/") body = url.searchParams.has("year")
     ? { Year: Number(url.searchParams.get("year")), Months: [1, 2, 3, 4], Data: { "2": [[1, 10], [2, 0], [3, -3], [4, 12]], "8": [[1, 5], [2, null], [3, 2], [4, 3]] } } : timeline;
-  else if (url.pathname.startsWith("/rest_api/v5/period_info/")) body = { Type: "period_info", Count: 2, Data: [{ Date: "2015-01-11", Backend: "AC2", FreqMode: 1, NumScan: 2, URL: "/" }, { Date: "2015-01-12", Backend: "AC1", FreqMode: 2, NumScan: 0, URL: "/" }] };
-  else if (url.pathname.startsWith("/rest_api/v5/freqmode_info/")) body = { Type: "Log", Count: 2, Data: [{ ScanID: 1000, DateTime: "2015-01-11T12:08:24Z", LatStart: 30, LonStart: -10, SunZD: 75.2, Quality: 0 }, { ScanID: 1001, DateTime: "2015-01-11T13:08:24Z", LatStart: 95, LonStart: 400, SunZD: 85, Quality: 1 }] };
-  else if (url.pathname.endsWith("/L1b/")) body = { Type: "L1b", Count: 1, Data: spectrum };
   else if (url.pathname === "/api/calendar") body = [{ day: "2015-01-11", freqmode: 1, count: 2 }];
   else if (url.pathname === "/api/scans") body = [{ scanid: 1000, lat: 30, lon: -10 }, { scanid: 1001, lat: 95, lon: 400 }];
   else if (url.pathname === "/api/products") body = products;
   else if (url.pathname === "/api/stats") body = [];
   else return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "No local fixture for this request" }) });
-  return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  return route.fulfill({ status: 200, headers: url.pathname.includes("/statistics/freqmode/timeline/") ? statisticsHeaders : {}, contentType: "application/json", body: JSON.stringify(body) });
 });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
@@ -299,6 +308,8 @@ try {
       await month.press("Tab");
     }
     await waitForMonth("2016-02");
+    if (path === "/level1/calendar") await page.waitForFunction(() => performance.getEntriesByType("resource").some(r => r.name.includes("/rest_api/v5/period_info/2016/02/01/")));
+
     assert.equal(await month.inputValue(), "2016-02", `${path}: month entry retains the requested UTC month`);
     const request = new URL(requests.filter((value) => value.startsWith(path.startsWith("/level1") ? "/rest_api/v5/period_info/" : "/api/calendar")).at(-1), origin);
     if (path.startsWith("/level1")) {
@@ -329,9 +340,21 @@ try {
   await page.setViewportSize({ width: 390, height: 1000 });
   failure = true;
   await page.goto(origin + "/level1/calendar"); await settle();
-  await page.getByText("Observation records could not be loaded.", { exact: false }).waitFor();
+  await page.getByText("Observation records could not be loaded", { exact: false }).waitFor();
   assert.equal(await page.getByText("No observation records are stored for this month.", { exact: false }).count(), 0);
   receipt.interactions.push("Failed observation request shows error without inventing empty coverage");
+  failure = false; missionPending = true;
+  const beforeExport = requests.length;
+  await page.goto(origin + "/level1/calendar"); await settle();
+  await page.getByRole("button", { name: /12 Jan 2015.*FM 2.*7 scans/ }).click();
+  await page.getByText("Exported S3 release awaiting full-mission validation", { exact: false }).waitFor();
+  await page.getByRole("button", { name: /Select scan 1000, latitude/ }).click();
+  await page.getByRole("tab", { name: "spectrum" }).click();
+  await page.locator('svg[aria-label="Brightness temperature spectrum"]').waitFor();
+  assert.ok(requests.slice(beforeExport).some(url => url.includes("/level1/2/1000/L1b/") && url.includes("release_id=fixture-full") && url.includes("backend=AC1")));
+  assert.ok(requests.slice(beforeExport).every(url => !url.includes("/pilot/") && !url.includes("/migration/")));
+  receipt.interactions.push("An exported observation outside the pilot day has a visible validation label and a release-pinned spectrum while the validation status endpoint is offline.");
+  missionPending = false;
   failure = false; pending = true;
   const before = requests.length;
   await page.goto(origin + "/migration"); await settle();

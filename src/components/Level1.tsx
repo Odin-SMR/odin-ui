@@ -43,7 +43,7 @@ function StatisticsView({ focusYear, invalidYear }: { focusYear: number | null; 
     <Grid size={{ xs: 12, lg: focusYear === null ? 12 : 6 }}>
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Typography component="h2" variant="h6">Annual distribution</Typography>
-        <Typography variant="body2" color="text.secondary">Signed stored scan-count sums · calendar year</Typography>
+        <Typography variant="body2" color="text.secondary">Level 1 scan counts from the mission snapshot in S3, summed by calendar year.</Typography>
         <Box sx={{ minHeight: { xs: 560, sm: 460 } }}><StackedBarPlot updateYear={chooseYear} /></Box>
       </Paper>
     </Grid>

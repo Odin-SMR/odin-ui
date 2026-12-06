@@ -9,11 +9,10 @@ import { LinePath } from "@visx/shape";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import { useState } from "react";
-import type { z } from "zod";
-import type { schemas } from "../odinApi/client";
+import type { PilotLog } from "../odinApi/pilot";
 
 dayjs.extend(utc);
-type Log = z.infer<typeof schemas.Log>;
+type Log = Pick<PilotLog, "DateTime" | "ScanID" | "SunZD" | "Quality">;
 interface Props { data: Log[] | undefined; scanid: number | undefined; selectedScanid: (id: number | undefined) => void }
 export const L1ScanInfoPlot = ({ data, scanid, selectedScanid }: Props) => {
   const theme = useTheme();

@@ -1,5 +1,6 @@
 // Local fixture-only acceptance for shared L1 spectrum selection/inspection.
 // Reuse a local Vite server: node tests/ui-l1-range.mjs
+import { servePublicCalendar } from "./public-calendar-fixture.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -27,8 +28,6 @@ const data = {
     [50, 52, 54, 52, 56, 53, 52, 50],
   ],
 };
-// The legacy generated client accepts absent metadata entries, but not nulls.
-const legacyData = { ...data, Altitude: data.Altitude.slice(0, 3), Spectrum: data.Spectrum.map((spectrum) => spectrum.map((value) => value ?? 34)) };
 const receipt = { fixtureOnly: true, origin, cases: [], screenshots: [], errors: [], blocked: [], sourceSha256: {} };
 const sourcePaths = ["tests/ui-l1-range.mjs", "src/components/plots/PilotSpectrum.tsx", "src/components/plots/scientificValues.ts", "src/components/plots/L1b.tsx", "src/components/InspectMenu.tsx"];
 for (const path of sourcePaths) receipt.sourceSha256[path] = createHash("sha256").update(await readFile(new URL(`../${path}`, import.meta.url))).digest("hex");
@@ -48,6 +47,7 @@ try {
       const url = new URL(route.request().url());
       if (url.origin !== origin) { receipt.blocked.push(url.href); return route.abort(); }
       if (!url.pathname.startsWith("/rest_api/") && !url.pathname.startsWith("/api/")) return route.continue();
+      if (await servePublicCalendar(route, { spectrum: data })) return;
       const fixtures = url.pathname.includes("/pilot/") ? pilot : archive;
       if (url.pathname.includes("/pilot/") && !url.pathname.endsWith("/status")) url.searchParams.delete("release_id");
       let fixture = Object.values(fixtures).find((value) => value.url === url.pathname + url.search);
@@ -55,14 +55,9 @@ try {
         const value = timeline.requests.find((entry) => entry.year === (url.searchParams.has("year") ? Number(url.searchParams.get("year")) : null));
         if (value) fixture = { ...value, headers: { ...value.headers, "X-Odin-Release": archive.status.body.release_id } };
       }
-      if (url.pathname.startsWith("/rest_api/v5/period_info/")) fixture = { body: { Type: "period_info", Count: 1, Data: [{ Date: "2015-01-11", Backend: "AC2", FreqMode: 1, NumScan: 2, URL: "/" }] } };
-      if (url.pathname.startsWith("/rest_api/v5/freqmode_info/")) fixture = { body: { Type: "Log", Count: 2, Data: [
-        { ScanID: 1000, DateTime: "2015-01-11T12:08:24Z", LatStart: 30, LonStart: 190, SunZD: 75.2, Quality: 0 },
-        { ScanID: 1001, DateTime: "2015-01-11T13:08:24Z", LatStart: -10, LonStart: 10, SunZD: 76, Quality: 32 },
-      ] } };
       if (url.pathname.endsWith("/L1b/")) {
         const scan = url.pathname.includes("/1001/") ? 1001 : 1000;
-        fixture = { ...fixture, body: { Type: "L1b", Count: 5, Data: { ...(url.pathname.startsWith("/rest_api/v5/") ? legacyData : data), ScanID: [scan] } } };
+        fixture = { ...fixture, body: { Type: "L1b", Count: 5, Data: { ...data, ScanID: [scan] } } };
       }
       if (!fixture) { receipt.blocked.push(url.pathname + url.search); return route.abort(); }
       return route.fulfill({ status: fixture.status ?? 200, headers: { ...Object.fromEntries(Object.entries(fixture.headers ?? {}).filter(([key]) => key.toLowerCase() !== "content-length")), "content-type": "application/json" }, body: JSON.stringify(fixture.body) });
@@ -156,7 +151,7 @@ try {
       const downloadButton = page.getByRole("button", { name: path === "/level1/calendar" ? "Download scan JSON" : "Download spectra JSON", exact: true });
       const [download] = await Promise.all([page.waitForEvent("download"), downloadButton.click()]);
       const exported = JSON.parse(await readFile(await download.path(), "utf8"));
-      assert.deepEqual(exported.Data ?? exported, path === "/level1/calendar" ? legacyData : data, "Download retains complete source data");
+      assert.deepEqual(exported.Data ?? exported, data, "Download retains complete source data");
       await page.keyboard.press("Escape"); await page.getByRole("dialog").waitFor({ state: "hidden" });
       // Leave the download trigger's focus/hover preview before using controls below it.
       await first.focus(); await page.mouse.move(1, 1);

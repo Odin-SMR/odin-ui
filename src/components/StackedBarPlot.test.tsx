@@ -125,6 +125,13 @@ describe("honest timeline visualization", () => {
     expect(container.textContent).toContain("HTTP 503");
     expect(fetch.mock.calls[1][0]).toBe("/rest_api/v5/statistics/freqmode/timeline/?year=2015");
   });
+  it("keeps independent Level 2 counts accessible when Level 1 provenance is unavailable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ Year: 2015, Months: [1], Data: {} }))));
+    await render(<StackedBarPlotCompare year={2015} level2={[{ group: 1, "1": 7, "2": null }]} />);
+    expect(container.textContent).toContain("unverified S3 snapshot");
+    expect(container.querySelector("caption")?.textContent).toContain("Level 2 scan counts");
+    expect(Array.from(container.querySelectorAll("td"), cell => cell.textContent)).toEqual(["7", "Missing"]);
+  });
   it.each([
     { name: "duplicate annual axes", year: null, response: { Years: [2015, 2015], Data: { "1": [[2015, 10]] } } },
     { name: "duplicate annual pairs", year: null, response: { Years: [2015], Data: { "1": [[2015, 10], [2015, 20]] } } },
