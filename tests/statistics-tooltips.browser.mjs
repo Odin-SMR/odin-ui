@@ -12,8 +12,8 @@ await mkdir(output, { recursive: true });
 const years = [2001, 2007, 2015, 2019, 2023, 2025];
 const months = Array.from({ length: 12 }, (_, index) => index + 1);
 const annual = { Years: years, Data: {
-  "1": years.map((year, index) => [year, 12000 + index * 1000]),
-  "2": years.map((year, index) => [year, 6000 + index * 500]),
+  "1": years.map((year, index) => [year, year === 2019 ? 0 : 12000 + index * 1000]),
+  "2": years.map((year, index) => [year, year === 2019 ? 0 : 6000 + index * 500]),
 } };
 const monthly = { Year: 2023, Months: months, Data: {
   "1": months.map((month) => [month, 1200 + month * 100]),
@@ -29,7 +29,8 @@ const fixtureRoute = async (route) => {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
   if (url.pathname === "/rest_api/v5/statistics/freqmode/timeline/") {
-    return route.fulfill({ headers: statisticsHeaders, json: url.searchParams.has("year") ? monthly : annual });
+    const requestedYear = url.searchParams.get("year");
+    return route.fulfill({ headers: statisticsHeaders, json: requestedYear ? { ...monthly, Year: Number(requestedYear) } : annual });
   }
   if (url.pathname === "/api/stats") {
     const mode = Number(url.searchParams.get("fm"));
@@ -128,7 +129,7 @@ try {
   assert.match(await tooltip().innerText(), /January 2023/);
   assert.match(await tooltip().innerText(), /1,300/);
   assert.match(await tooltip().innerText(), /650/);
-  assert.match(await tooltip().innerText(), /50\.0/);
+  assert.match(await tooltip().innerText(), /50 %/);
   assert.ok(await january.getAttribute("aria-describedby"), "Focused bar describes its tooltip");
   await page.keyboard.press("Escape");
   await tooltip().waitFor({ state: "hidden" });
@@ -138,7 +139,7 @@ try {
   await page.getByRole("button", { name: "Close Inspect counts", exact: true }).click();
   await page.getByRole("dialog", { name: "Inspect counts" }).waitFor({ state: "hidden" });
   await page.locator(".MuiPopover-root").waitFor({ state: "detached" });
-  receipt.interactions.push("Keyboard focus has a bounded descriptive tooltip; Escape dismisses; Enter opens exact-count inspection");
+  receipt.interactions.push("Keyboard focus has a bounded descriptive tooltip; Escape dismisses; Enter opens count inspection");
 
   const missing = monthlyChart().locator('[data-level="1"][data-mode="2"][data-group="2"]');
   await missing.focus(); await withinViewport();
@@ -150,7 +151,7 @@ try {
   await negative.focus(); await withinViewport();
   assert.match(await tooltip().innerText(), /-200/);
   assert.match(await tooltip().innerText(), /-100/);
-  assert.doesNotMatch(await tooltip().innerText(), /50\.0/);
+  assert.doesNotMatch(await tooltip().innerText(), /50 %/);
   receipt.interactions.push("Missing, zero and negative counts remain distinct; undefined ratios are not percentages");
   await page.keyboard.press("Escape");
   await page.mouse.move(0, 0);
@@ -168,7 +169,13 @@ try {
   await touchPage.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"] rect[data-level="2"][data-mode="1"][data-group="1"]').tap();
   await touchPage.getByRole("dialog", { name: "Inspect counts" }).waitFor();
   assert.match(await touchPage.getByRole("dialog", { name: "Inspect counts" }).innerText(), /L2 count: 650/);
-  receipt.interactions.push("Phone touch opens exact-count inspection");
+  receipt.interactions.push("Phone touch opens count inspection");
+  await touchPage.goto(`${origin}/explore`);
+  await touchPage.locator('[data-year-target="2019"]').tap({ position: { x: 8, y: 30 } });
+  await touchPage.waitForURL("**/level1/statistics/2019");
+  await touchPage.getByRole("heading", { name: /2019 monthly distribution/ }).waitFor();
+  await touchPage.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"] [data-count-state="value"]').first().waitFor();
+  receipt.interactions.push("One tap in a zero-count year column opens its monthly statistics from Explore");
   await touchContext.close();
 
   await page.goto(`${origin}/level1/statistics`);
@@ -182,6 +189,13 @@ try {
   assert.deepEqual(await measure(), annualBefore);
   assert.equal(await monthlyChart().count(), 0);
   receipt.interactions.push("Full-width annual route keeps tooltip bounded and page dimensions stable");
+  await annualChart().locator('rect[data-level="1"][data-group="2025"]').first().click();
+  await page.waitForURL("**/level1/statistics/2025");
+  await settle();
+  await annualChart().locator('[data-year-target="2023"]').focus();
+  await page.keyboard.press("Enter");
+  await page.waitForURL("**/level1/statistics/2023");
+  receipt.interactions.push("Annual bar click and keyboard year activation navigate directly to the chosen month comparison");
   assert.deepEqual(receipt.errors, []);
   receipt.completed = true;
   console.log(JSON.stringify({ cases: receipt.cases.length, interactions: receipt.interactions, errors: receipt.errors }, null, 2));

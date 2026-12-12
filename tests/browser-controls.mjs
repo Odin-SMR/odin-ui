@@ -76,17 +76,14 @@ try {
   await first.focus(); await page.keyboard.press('Shift+ArrowLeft'); await range(2, 4);
   await last.focus(); await page.keyboard.press('Shift+ArrowRight'); await range(3, 5);
   receipt.checks.push('Mouse drags both range thumbs and selected band; release and Shift+arrows preserve the selected source indices');
-  await page.getByRole('button', { name: 'Download', exact: true }).click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download scan JSON', exact: true }).click()]);
   assert.deepEqual(JSON.parse(await readFile(await download.path(), 'utf8')), data);
-  await page.keyboard.press('Escape'); await page.locator('.MuiPopover-root').waitFor({ state: 'detached' });
+  assert.equal(await page.getByRole('dialog').count(), 0);
   receipt.checks.push('Range selection retains the complete exact-value JSON download');
 
   const card = map.locator('xpath=ancestor::*[contains(@class,"MuiPaper-root")][1]');
   await card.getByRole('button', { name: 'Zoom +', exact: true }).click();
-  await card.getByRole('button', { name: 'Map tools', exact: true }).click();
   await page.getByRole('button', { name: 'Pan map', exact: true }).click();
-  await page.locator('.MuiPopover-root').waitFor({ state: 'detached' });
   await map.scrollIntoViewIfNeeded();
   const before = Number(await point.locator('circle').first().getAttribute('cx'));
   const bounds = await map.boundingBox();

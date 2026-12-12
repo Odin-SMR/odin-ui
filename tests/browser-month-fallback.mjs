@@ -101,15 +101,13 @@ try {
         await selectMonth('2016-03', () => page.goBack());
         assert.ok(requests.slice(beforeBack).every(value => !value.includes('year=2022')), 'Browser Back must not submit the old page\'s dirty draft');
         await page.goto(`${origin}/level2/calendar/2015/1/11/1`);
-        await page.getByRole('button', { name: /Change observation/ }).click();
+        await page.getByRole('heading', { name: 'Observation calendar', exact: true }).waitFor();
         const list = page.getByRole('button', { name: 'List view', exact: true });
         if (await list.isVisible()) await list.click();
         const nextDay = page.getByRole('button', { name: /12 Jan 2015.*FM 1/ });
-        // Finish opening the observation picker before clicking its clipped list.
-        await page.waitForFunction(button => button.closest('.MuiCollapse-root')?.classList.contains('MuiCollapse-entered'), await nextDay.elementHandle());
         await nextDay.click();
         await page.waitForURL('**/2015/1/12/1');
-        await page.getByRole('button', { name: /Change observation/ }).click();
+        await page.waitForFunction(() => document.activeElement?.id === 'l2-observation');
         await input.fill('2020-03');
         const beforeDayBack = requests.length;
         const restoredScans = page.waitForResponse(response => {
@@ -120,7 +118,6 @@ try {
         await page.waitForURL('**/2015/1/11/1');
         await page.waitForFunction(({ input }) => input.value === '2015-01', { input: await input.elementHandle() });
         assert.ok(requests.slice(beforeDayBack).every(value => !value.includes('year=2020')), 'Same-month day history must not submit the old selection\'s dirty draft');
-        await page.getByRole('button', { name: /Change observation/ }).click();
       }
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'The month controls fit the viewport');

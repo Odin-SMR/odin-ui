@@ -1,24 +1,30 @@
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Link from "@mui/material/Link";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useEffect, useState } from "react";
 import type z from "zod";
 import { createApiClient, schemas } from "../odinApi/cloud_client";
 import { L2Card } from "./L2Card";
-import { L2Plot } from "./L2Plot";
+import { L2Plot, type ProfileStyle } from "./L2Plot";
 
 const api = createApiClient("/api");
 type Products = z.infer<typeof schemas.Products>;
 
 export function L2ProductPlots({ scanid, day }: { scanid?: number; day?: string }) {
+  const [style, setStyle] = useState<ProfileStyle>("line");
   if (scanid === undefined || !day) return <Alert severity="info">Select a scan to view its retrieved atmospheric profiles.</Alert>;
-  return <ProductRequest key={`${day}/${scanid}`} scanid={scanid} day={day} />;
+  return <ProductRequest key={`${day}/${scanid}`} scanid={scanid} day={day} style={style} setStyle={setStyle} />;
 }
 
-function ProductRequest({ scanid, day }: { scanid: number; day: string }) {
+function ProductRequest({ scanid, day, style, setStyle }: {
+  scanid: number; day: string; style: ProfileStyle; setStyle: (next: ProfileStyle) => void;
+}) {
   const [result, setResult] = useState<{ data?: Products; error?: string; loading: boolean }>({ loading: true });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -32,12 +38,22 @@ function ProductRequest({ scanid, day }: { scanid: number; day: string }) {
   if (result.error) return <Alert severity="error" action={<Button color="inherit" onClick={() => { setResult({ loading: true }); setRetry(retry + 1); }}>Retry</Button>}>{result.error}</Alert>;
   if (!result.data?.length) return <Alert severity="info">No retrieved products were returned for scan {scanid} on {day} UTC.</Alert>;
   return <Stack spacing={2}>
-    <Box><Typography component="h2" variant="h5">Retrieved profiles</Typography><Typography color="text.secondary" variant="body2">{day} UTC · Scan {scanid} · {result.data.length} products</Typography></Box>
+    <Box><Typography component="h2" variant="h5">Retrieved profiles</Typography><Typography color="text.secondary" variant="body2">{day} UTC · Scan {scanid} · {result.data.length} {result.data.length === 1 ? "product" : "products"}</Typography></Box>
+    <Typography variant="body2" color="text.secondary">
+      Measurements are shown to four significant digits. Download the data JSON for the original arrays or the product JSON to include the name and scan ID.
+      Project and processing version are unavailable. <Link href={`/api/products?${new URLSearchParams({ day, scanid: String(scanid) })}`}>Source response (JSON)</Link>
+    </Typography>
+    <Stack direction="row" sx={{ alignItems: "center", gap: 1.5, flexWrap: "wrap" }}>
+      <Typography variant="body2">Profile display</Typography>
+      <ToggleButtonGroup size="small" exclusive color="primary" value={style} aria-label="Profile display"
+        onChange={(_, next: ProfileStyle | null) => { if (next) setStyle(next); }}>
+        <ToggleButton value="line">Line</ToggleButton>
+        <ToggleButton value="bars">Bars</ToggleButton>
+      </ToggleButtonGroup>
+    </Stack>
     <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", alignItems: "start" }}>
       {result.data.map((product, index) => <L2Card key={`${product.name}/${index}`} data={product}>
-        {product.name.startsWith("Temperature")
-          ? <Alert severity="info">Temperature products are available as JSON. This view plots volume mixing ratios; temperature is not shown on a ppmv axis.</Alert>
-          : <L2Plot data={product} />}
+        <L2Plot data={product} style={style} />
       </L2Card>)}
     </Box>
   </Stack>;

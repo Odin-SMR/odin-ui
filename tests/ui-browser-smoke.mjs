@@ -110,12 +110,13 @@ try {
   }
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.goto(origin); await settle();
-  await page.getByRole("button", { name: "Open navigation menu" }).click();
-  await page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link", { name: "Level 1 calendar" }).click();
+  await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Explore data" }).click();
+  await page.getByRole("link", { name: "Measured spectra", exact: true }).click();
   await settle();
   await page.getByRole("button", { name: /11 Jan 2015.*FM 1/ }).click();
   await page.getByRole("button", { name: /Select scan 1000, latitude/ }).click();
-  await page.getByRole("tab", { name: "spectrum", exact: true }).click();
+  await page.getByRole("button", { name: "View spectrum", exact: true }).click();
+  await page.waitForFunction(() => document.activeElement?.id === "l1-panel-spectrum");
   await page.locator('svg[aria-label="Brightness temperature spectrum"]').waitFor();
   await page.getByRole("button", { name: "Zoom +", exact: true }).click();
   await page.getByRole("button", { name: "Reset", exact: true }).click();
@@ -125,10 +126,8 @@ try {
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Download", exact: true }).click();
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download scan JSON" }).click()]);
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("dialog").count(), 0);
   assert.equal(download.suggestedFilename(), "1000.json");
   assert.deepEqual(JSON.parse(await readFile(await download.path(), "utf8")), spectrum);
   const spectrumPlot = page.locator('svg[aria-label="Brightness temperature spectrum"]');
@@ -146,8 +145,8 @@ try {
     await spectrumCard.getByRole("button", { name: "Reset", exact: true }).click();
     await assertFrequencyAxis();
     await page.getByRole("button", { name: "Axes & range", exact: true }).click();
-    await page.getByLabel("Minimum frequency (Hz)", { exact: true }).fill("544290000000");
-    await page.getByLabel("Maximum frequency (Hz)", { exact: true }).fill("544310000000");
+    await page.getByLabel("Minimum frequency (GHz)", { exact: true }).fill("544.29");
+    await page.getByLabel("Maximum frequency (GHz)", { exact: true }).fill("544.31");
     await page.getByRole("button", { name: "Apply range", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.getByRole("dialog").waitFor({ state: "hidden" });
@@ -164,7 +163,6 @@ try {
   const geometryTitle = await geometry.getByText("Scan start time (UTC)", { exact: true }).boundingBox();
   assert.ok(geometryTitle && Math.max(...geometryAxis) < geometryTitle.y, "Geometry axis title must clear its tick labels");
   await page.screenshot({ path: `${output}/workstation-l1-selection.png`, fullPage: true });
-  await page.getByRole("button", { name: "Map tools", exact: true }).click();
   await page.getByRole("button", { name: "Focus scan", exact: true }).click();
   assert.equal(await page.getByRole("button", { name: /Select scan 1000, latitude/ }).getAttribute("aria-pressed"), "true");
   await page.setViewportSize({ width: 390, height: 1000 });
@@ -187,7 +185,7 @@ try {
     const inspector = page.getByRole("dialog");
     await inspector.waitFor();
     await page.waitForTimeout(250);
-    assert.match(await inspector.innerText(), /Frequency: .* Hz/);
+    assert.match(await inspector.innerText(), /Frequency: .* GHz/);
     const selectedChannel = await inspector.getByRole("spinbutton", { name: "Channel (1-based)", exact: true }).inputValue();
     const bounds = await inspector.boundingBox();
     assert.ok(bounds && bounds.x >= -1 && bounds.x + bounds.width <= width + 1, "Inspector stays inside viewport");
@@ -212,11 +210,9 @@ try {
   await page.goto(origin + "/level2/calendar/2015/1/11/1"); await settle();
   await page.getByRole("button", { name: /Select scan 1000, latitude/ }).click();
   await page.getByRole("heading", { name: products[0].name, exact: true }).waitFor();
-  await page.getByRole("button", { name: "Download", exact: true }).click();
-  const [l2Download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON", exact: true }).click()]);
+  const [l2Download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download data JSON", exact: true }).click()]);
   assert.deepEqual(JSON.parse(await readFile(await l2Download.path(), "utf8")), products[0].data);
-  await page.keyboard.press("Escape");
-  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await page.getByRole("dialog").count(), 0);
   await page.screenshot({ path: `${output}/phone-retrieval-selection.png`, fullPage: true });
   await page.getByRole("button", { name: "Table", exact: true }).click();
   await page.getByRole("button", { name: "Inspect level 0", exact: true }).click();
@@ -243,27 +239,30 @@ try {
     const metrics = await measure(); receipt.cases.push({ selectedView: "profile", ...metrics });
     assert.ok(metrics.scrollWidth <= width + 1); assert.ok(metrics.minPlotLabelSize >= 12);
   }
-  receipt.interactions.push("Selected profile at five widths; exact source/converted values available in keyboard/touch inspector; focus restored");
+  receipt.interactions.push("Selected profile at five widths; source/converted measurements available in keyboard/touch inspector; focus restored");
 
   await page.goto(origin + "/level1/statistics"); await settle();
-  await page.getByRole("button", { name: "View exact counts in table" }).click();
+  await page.getByRole("button", { name: "View count table" }).click();
   await page.getByRole("dialog").waitFor();
+  const [countsFile] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download counts JSON" }).click(),
+  ]);
+  assert.deepEqual(JSON.parse(await readFile(await countsFile.path(), "utf8")), timeline);
   await page.getByRole("button", { name: "View 2015", exact: true }).first().click();
   await page.getByRole("heading", { name: "2015 monthly distribution vs. L2" }).waitFor();
   // The heading mounts before the nested comparison fetch begins. Verify the
   // loaded chart before leaving this route and cancelling its pending request.
   await page.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"] [data-level="1"]').first().waitFor();
   await settle();
-  receipt.interactions.push("Exact signed-count table → monthly comparison");
+  receipt.interactions.push("Count table → full-precision counts JSON → monthly comparison");
   await page.goto(origin + "/explore"); await settle();
-  await page.locator('[data-group="2015"][data-mode="2"][data-level="1"]').focus();
+  await page.locator('[data-year-target="2015"]').focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("dialog").waitFor();
-  await page.getByRole("button", { name: "View 2015 monthly", exact: true }).click();
   await page.waitForURL("**/level1/statistics/2015"); await settle();
   await page.goBack(); await settle();
   assert.equal(new URL(page.url()).pathname, "/explore");
-  receipt.interactions.push("Explore visual count selection → persistent inspector → monthly URL → browser Back");
+  receipt.interactions.push("Explore chart year → monthly URL → browser Back");
 
 
   await page.goto(origin + "/documentation"); await settle();

@@ -5,7 +5,7 @@ import { L2ProductPlots } from "./L2ProductPlots";
 
 const client = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("../odinApi/cloud_client", () => ({ createApiClient: () => ({ products_products_get: client.request }) }));
-vi.mock("./L2Plot", () => ({ L2Plot: () => <div>VMR plot</div> }));
+vi.mock("./L2Plot", () => ({ L2Plot: ({ style, data }: { style: string; data: { name: string } }) => <div data-style={style}>Plot for {data.name}</div> }));
 const product = { name: "O3", scanid: 0, data: { vmr: [1e-6], alt: [30000], meas_resp: [0.8], temp: [], pressure: [] } };
 let container: HTMLDivElement, root: Root;
 beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); client.request.mockReset(); container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
@@ -23,11 +23,27 @@ describe("retrieved product states", () => {
     client.request.mockImplementationOnce(() => new Promise(() => {})); await mount(1, "2015-01-11");
     expect(container.textContent).not.toContain("O3"); expect(container.textContent).toContain("Loading retrieved products for scan 1");
   });
-  it("keeps temperature downloads discoverable without plotting them on a mixing-ratio axis", async () => {
+  it("changes all plotted products together and retains the style for the next scan", async () => {
+    client.request.mockResolvedValue([product, { ...product, name: "H2O" }]);
+    await mount(0, "2015-01-11");
+    expect(container.querySelectorAll('[data-style="line"]')).toHaveLength(2);
+    const bars = container.querySelector<HTMLButtonElement>('[value="bars"]')!;
+    act(() => bars.click());
+    expect(bars.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelectorAll('[data-style="bars"]')).toHaveLength(2);
+    await mount(1, "2015-01-11");
+    expect(container.querySelectorAll('[data-style="bars"]')).toHaveLength(2);
+    expect(client.request).toHaveBeenCalledTimes(2);
+  });
+  it("shows a temperature-only retrieval with the same style and download controls", async () => {
     client.request.mockResolvedValueOnce([{ ...product, name: "Temperature" }]); await mount(0, "2015-01-11");
-    expect(container.textContent).toContain("Temperature products are available as JSON");
-    expect(container.textContent).not.toContain("VMR plot");
-    act(() => { Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "Download")?.click(); });
-    expect(document.body.textContent).toContain("Download JSON");
+    expect(container.querySelector("h3")?.textContent).toBe("Atmospheric temperature");
+    expect(container.textContent).toContain("Temperature · Scan 0");
+    expect(container.textContent).toContain("Plot for Temperature");
+    expect(container.querySelector('[value="line"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(container.textContent).toContain("Download data JSON");
+    expect(container.textContent).toContain("Download product JSON");
+    expect(container.querySelector('a[href^="/api/products"]')?.getAttribute("href")).toBe("/api/products?day=2015-01-11&scanid=0");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 });

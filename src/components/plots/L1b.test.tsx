@@ -25,7 +25,7 @@ describe("Level 1 spectrum request selection", () => {
     client.request.mockResolvedValue(success({ ScanID: [0] })); await mount(0, 0);
     expect(client.request).toHaveBeenCalledWith("/rest_api/v5/level1/0/0/L1b/?backend=AC2&release_id=fixture", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(container.querySelector('[data-spectrum="0"]')?.textContent).toBe("first");
-    act(() => { Array.from(container.querySelectorAll("button")).find((button) => button.getAttribute("aria-label") === "Download")?.click(); });
+    expect(Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Download scan JSON")?.disabled).toBe(false);
     expect(document.body.textContent).toContain("UTC time unavailable");
   });
   it.each([

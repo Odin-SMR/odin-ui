@@ -1,3 +1,6 @@
+import { stringifyPilotJson } from "../odinApi/pilot";
+import { saveJson } from "./plots/scientificValues";
+import { formatCount, formatMeasurement } from "./plots/displayNumbers";
 import { InspectMenu } from "./InspectMenu";
 import { Link, MenuItem, Popper, Stack, TextField } from "@mui/material";
 import { AxisBottom, AxisLeft } from "@visx/axis";
@@ -35,8 +38,8 @@ type TooltipData = {
   group: number; key: string; valueL1: TimelineCount; valueL2: TimelineCount; ratio: number | null;
   level: number; source: "pointer" | "focus"; anchor: { getBoundingClientRect: () => DOMRect; contextElement: Element };
 };
-const showCount = (value: TimelineCount) => value === null ? "Missing" : String(value);
-const tooltipCount = (value: TimelineCount) => value === null ? "Missing" : value.toLocaleString("en-US");
+const axisCountFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 4 });
+const showBand = (band: string) => band.replace(/\d+(?:\.\d+)?/g, value => formatMeasurement(Number(value)));
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** Shared rendering keeps annual and comparison timelines on the same count contract. */
@@ -91,8 +94,13 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   const pairGap = compare ? Math.min(4, xScale.bandwidth() / 8) : 0;
   const barWidth = (xScale.bandwidth() - pairGap) / (compare ? 2 : 1);
   const domain: [number, number] = [Math.min(l1.domain[0], l2?.domain[0] ?? 0), Math.max(l1.domain[1], l2?.domain[1] ?? 0)];
-  const yScale = scaleLinear<number>({ domain, nice: true, range: [Math.max(0, height - margin.top - margin.bottom), 0] });
+  const yScale = scaleLinear<number>({ domain, nice: 5, range: [Math.max(0, height - margin.top - margin.bottom), 0] });
   const periodLabel = "Years" in data ? "Year" : "Month";
+  const tickBudget = Math.max(2, Math.floor((width - margin.left - margin.right) / 48));
+  const monthStep = tickBudget >= 6 ? 2 : tickBudget >= 4 ? 3 : 6;
+  const periodTicks = groups.length <= tickBudget ? groups : periodLabel === "Month"
+    ? groups.filter(month => (month - 1) % monthStep === 0)
+    : scaleLinear({ domain: [Math.min(...groups), Math.max(...groups)] }).ticks(tickBudget).filter(year => groups.includes(year));
   const periodTitle = (group: number) => "Years" in data ? String(group) : `${monthNames[group - 1]} ${data.Year}`;
   const show = (group: number, key: string, level: number, trigger: SVGElement, event?: MouseEvent<SVGElement>) => {
     const valueL1 = getL1(group, key), valueL2 = getL2(group, key);
@@ -105,32 +113,52 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   };
   const leave = () => setTooltipData(undefined);
   const leavePointer = () => setTooltipData((current) => current?.source === "focus" ? current : undefined);
-  const pin = (group: number, key: string, trigger: SVGElement) => { trigger.focus(); leave(); setPinned({ group, key }); setInspectOpen(true); };
+  const drillYear = "Years" in data ? updateYear : undefined;
+  const activate = (group: number, key: string, trigger: SVGElement) => {
+    leave();
+    if (drillYear) { drillYear(group); return; }
+    trigger.focus(); setPinned({ group, key }); setInspectOpen(true);
+  };
   const inspected = pinned ?? { group: groups[0], key: legendKeys[0] };
   const inspectedL1 = getL1(inspected.group, inspected.key), inspectedL2 = getL2(inspected.group, inspected.key);
   const inspectedRatio = inspectedL1 !== null && inspectedL1 > 0 && inspectedL2 !== null ? inspectedL2 / inspectedL1 : null;
   const boxStyle = { width: "100%", position: "relative" } as const;
-  if (loading) return <Box ref={parentRef} sx={boxStyle}><Typography role="status">Loading Level 1 statistics…</Typography></Box>;
-  if (plotError) return <Box ref={parentRef} sx={boxStyle}><Alert severity="error">Statistics unavailable: {plotError}</Alert></Box>;
-  if (!groups.length || (!keys.length && !level2?.length)) return <Box ref={parentRef} sx={boxStyle}><Alert severity="info">No frequency-mode records are stored for this interval.</Alert></Box>;
+  // Measure the available width on an empty block. The legend and controls can
+  // wrap after the bars render without resizing the element we observe.
+  const widthMeasure = <div ref={parentRef} aria-hidden="true" />;
+  if (loading) return <Box sx={boxStyle}>{widthMeasure}<Typography role="status">Loading Level 1 statistics…</Typography></Box>;
+  if (plotError) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="error">Statistics unavailable: {plotError}</Alert></Box>;
+  if (!groups.length || (!keys.length && !level2?.length)) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="info">No frequency-mode records are stored for this interval.</Alert></Box>;
 
-  return <Box ref={parentRef} sx={boxStyle}>
-    <svg width={width} height={height} role="img" aria-label={compare ? "Level 1 and Level 2 frequency-mode timeline" : "Level 1 frequency-mode timeline"}>
+  return <Box sx={boxStyle}>
+    {widthMeasure}
+    <svg width={width} height={height} role="group" aria-label={compare ? "Level 1 and Level 2 frequency-mode timeline" : "Level 1 frequency-mode timeline"}>
       <rect fill={background} width={width} height={height} rx={5} />
       {height > margin.top + margin.bottom && width > margin.left + margin.right && <Group top={margin.top} left={margin.left}>
         <line x1={0} x2={width - margin.left - margin.right} y1={yScale(0)} y2={yScale(0)} stroke={stroke} strokeDasharray="3 3" data-zero-baseline="true" />
+        {drillYear && groups.map((year) => <Box component="rect" key={year} data-year-target={year}
+          role="button" aria-label={`View monthly statistics for ${year}`} tabIndex={0}
+          x={(xScale(year) ?? 0) - (xScale.step() - xScale.bandwidth()) / 2} y={0}
+          width={xScale.step()} height={height - margin.top - 18} fill="transparent"
+          sx={{ cursor: "pointer", "&:hover, &:focus-visible": { fill: "action.hover", stroke: "text.secondary" } }}
+          onClick={() => drillYear(year)}
+          onKeyDown={(event: React.KeyboardEvent<SVGRectElement>) => {
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); drillYear(year); }
+          }}>
+          <title>{`View monthly statistics for ${year}`}</title>
+        </Box>)}
         {[l1, ...(l2 ? [l2] : [])].map((stack, dataset) => <Group key={dataset}>
           {stack.segments.map((segment) => {
             const x = (xScale(segment.group) ?? 0) + dataset * (barWidth + pairGap);
             const info = timelineModeInfo(segment.key);
-            const label = `${compare ? `L${dataset + 1}, ` : ""}${periodLabel} ${segment.group}, frequency mode ${info.label}, Count: ${segment.value}`;
+            const label = `${compare ? `L${dataset + 1}, ` : ""}${periodLabel} ${segment.group}, frequency mode ${info.label}, Count: ${formatCount(segment.value)}`;
             const common = {
               "data-count-state": segment.value === 0 ? "zero" : "value", "data-count": segment.value,
               "data-mode": segment.key, "data-group": segment.group, "data-level": dataset + 1,
-              "aria-label": label, tabIndex: 0, role: "button", onClick: (event: MouseEvent<SVGElement>) => pin(segment.group, segment.key, event.currentTarget),
+              "aria-label": label, tabIndex: drillYear ? -1 : 0, role: "button", style: { cursor: "pointer" }, onClick: (event: MouseEvent<SVGElement>) => activate(segment.group, segment.key, event.currentTarget),
               "aria-describedby": tooltipData?.group === segment.group && tooltipData.key === segment.key && tooltipData.level === dataset + 1 && !inspectOpen ? tooltipId : undefined,
               onFocus: (event: React.FocusEvent<SVGElement>) => show(segment.group, segment.key, dataset + 1, event.currentTarget), onBlur: leave,
-              onKeyDown: (event: React.KeyboardEvent<SVGElement>) => { if (event.key === "Escape") leave(); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pin(segment.group, segment.key, event.currentTarget); } },
+              onKeyDown: (event: React.KeyboardEvent<SVGElement>) => { if (event.key === "Escape") leave(); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(segment.group, segment.key, event.currentTarget); } },
               onMouseMove: (event: MouseEvent<SVGElement>) => show(segment.group, segment.key, dataset + 1, event.currentTarget, event), onMouseLeave: leavePointer,
             };
             return segment.value === 0
@@ -145,20 +173,23 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
               + barWidth * (siblings.indexOf(cell) + 1) / (siblings.length + 1);
             const label = `${compare ? `L${dataset + 1}, ` : ""}${periodLabel} ${cell.group}, frequency mode ${timelineModeInfo(cell.key).label}, Count: Missing`;
             return <g key={`${cell.group}-${cell.key}`} data-count-state="missing" data-mode={cell.key} data-group={cell.group} data-level={dataset + 1}
-              aria-label={label} tabIndex={0} role="button"
+              aria-label={label} tabIndex={drillYear ? -1 : 0} role="button" style={{ cursor: "pointer" }}
               aria-describedby={tooltipData?.group === cell.group && tooltipData.key === cell.key && tooltipData.level === dataset + 1 && !inspectOpen ? tooltipId : undefined}
               onFocus={(event) => show(cell.group, cell.key, dataset + 1, event.currentTarget)} onBlur={leave}
-              onKeyDown={(event) => { if (event.key === "Escape") leave(); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pin(cell.group, cell.key, event.currentTarget); } }}
-              onClick={(event) => pin(cell.group, cell.key, event.currentTarget)} onMouseMove={(event) => show(cell.group, cell.key, dataset + 1, event.currentTarget, event)} onMouseLeave={leavePointer}>
+              onKeyDown={(event) => { if (event.key === "Escape") leave(); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(cell.group, cell.key, event.currentTarget); } }}
+              onClick={(event) => activate(cell.group, cell.key, event.currentTarget)} onMouseMove={(event) => show(cell.group, cell.key, dataset + 1, event.currentTarget, event)} onMouseLeave={leavePointer}>
               <line x1={x - 4} x2={x + 4} y1={yScale(0) - 4} y2={yScale(0) + 4} stroke={theme.palette.warning.main} strokeWidth={2} />
               <line x1={x - 4} x2={x + 4} y1={yScale(0) + 4} y2={yScale(0) - 4} stroke={theme.palette.warning.main} strokeWidth={2} />
             </g>;
           })}
         </Group>)}
       </Group>}
+      <g pointerEvents="none">
       <AxisBottom scale={xScale} top={height - margin.bottom} left={margin.left} stroke={stroke} tickStroke={stroke}
-        tickValues={groups.filter((_, index) => index % Math.max(1, Math.ceil(groups.length / Math.max(2, Math.floor(width / 65)))) === 0)} tickLabelProps={{ fill: stroke, fontSize: 12, textAnchor: "middle" }} />
-      <AxisLeft scale={yScale} top={margin.top} left={margin.left} numTicks={5} stroke={stroke} tickStroke={stroke} tickLabelProps={{ fill: stroke, fontSize: 12, textAnchor: "end", dx: -3 }} />
+        tickValues={periodTicks.length >= 2 || groups.length < 2 ? periodTicks : [groups[0], groups[groups.length - 1]]}
+        tickFormat={value => periodLabel === "Month" ? monthNames[Number(value) - 1]?.slice(0, 3) : String(value)} tickLabelProps={{ fill: stroke, fontSize: 12, textAnchor: "middle" }} />
+      <AxisLeft scale={yScale} top={margin.top} left={margin.left} tickValues={yScale.ticks(5).filter(Number.isInteger)} tickFormat={value => axisCountFormat.format(Number(value))} stroke={stroke} tickStroke={stroke} tickLabelProps={{ fill: stroke, fontSize: 12, textAnchor: "end", dx: -3 }} />
+      </g>
       <text x={margin.left} y={14} fontSize={12} fill={stroke}>Stored scan-count sum</text>
       <text x={width / 2} y={height - 3} fontSize={12} fill={stroke} textAnchor="middle">{periodLabel === "Year" ? "Calendar year" : "Calendar month"}</text>
     </svg>
@@ -171,21 +202,25 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
     </Box>
     {!!countMissing && <Typography variant="caption">Missing sums are marked × and excluded from bar heights. They have not been replaced with zero.</Typography>}
     <Stack direction="row" sx={{ flexWrap: "wrap", alignItems: "center", gap: 0.5 }}>
-      <InspectMenu label="Inspect counts" open={inspectOpen} onOpenChange={setInspectOpen} description="Inspect a period and frequency mode, or open its monthly view">{(close) => <Stack spacing={2}>
+      <InspectMenu label="Inspect counts" open={inspectOpen} onOpenChange={setInspectOpen} description="Choose a period and frequency mode to read the stored counts.">{(close) => <Stack spacing={2}>
         <TextField select size="small" label={periodLabel} value={inspected.group} onChange={(event) => setPinned({ ...inspected, group: Number(event.target.value) })}>{groups.map((group) => <MenuItem key={group} value={group}>{group}</MenuItem>)}</TextField>
         <TextField select size="small" label="Frequency mode" value={inspected.key} onChange={(event) => setPinned({ ...inspected, key: event.target.value })}>{legendKeys.map((key) => <MenuItem key={key} value={key}>FM {timelineModeInfo(key).label}</MenuItem>)}</TextField>
-        <Typography variant="body2">L1 count: {showCount(getL1(inspected.group, inspected.key))}{compare && <><br />L2 count: {showCount(getL2(inspected.group, inspected.key))}<br />L2 / L1: {inspectedRatio === null ? "—" : `${(inspectedRatio * 100).toFixed(1)} %`}</>}<br />Range: {timelineModeInfo(inspected.key).freq}<br />Species: {timelineModeInfo(inspected.key).spec}</Typography>
+        <Typography variant="body2">L1 count: {formatCount(getL1(inspected.group, inspected.key))}{compare && <><br />L2 count: {formatCount(getL2(inspected.group, inspected.key))}<br />L2 / L1: {inspectedRatio === null ? "—" : `${formatMeasurement(inspectedRatio * 100)} %`}</>}<br />Range: {showBand(timelineModeInfo(inspected.key).freq)}<br />Species: {timelineModeInfo(inspected.key).spec}</Typography>
         <Typography variant="caption">Stored signed sums are retained. Missing is distinct from zero.</Typography>
         {updateYear && <Button variant="contained" onClick={() => { close(); updateYear(inspected.group); }}>View {inspected.group} monthly</Button>}
       </Stack>}</InspectMenu>
-      <Button size="small" onClick={() => setTableOpen(true)}>View exact counts in table</Button>
+      <Button size="small" onClick={() => setTableOpen(true)}>View count table</Button>
     </Stack>
     <Dialog open={tableOpen} onClose={() => setTableOpen(false)} fullWidth maxWidth="md" aria-labelledby={tableTitle}>
       <DialogTitle id={tableTitle}>{compare ? "Level 1 and Level 2" : "Level 1"} stored scan counts</DialogTitle>
-      <DialogContent><Typography variant="body2" sx={{ mb: 2 }}>Missing values are shown as Missing; zero and negative stored sums are retained.</Typography><TableContainer><Table size="small" aria-label="Exact frequency mode counts">
+      <DialogContent><Typography variant="body2" sx={{ mb: 2 }}>Counts are shown to four significant digits. Download the data for the exact counts.</Typography><TableContainer><Table size="small" aria-label="Frequency mode counts">
         <TableHead><TableRow><TableCell>{periodLabel}</TableCell><TableCell>Frequency mode</TableCell><TableCell align="right">L1 count</TableCell>{compare && <TableCell align="right">L2 count</TableCell>}{updateYear && <TableCell>Monthly view</TableCell>}</TableRow></TableHead>
-        <TableBody>{groups.flatMap((group) => legendKeys.map((key) => <TableRow key={`${group}-${key}`}><TableCell>{group}</TableCell><TableCell>{timelineModeInfo(key).label}</TableCell><TableCell align="right">{showCount(getL1(group, key))}</TableCell>{compare && <TableCell align="right">{showCount(getL2(group, key))}</TableCell>}{updateYear && <TableCell><Button size="small" onClick={() => { updateYear(group); setTableOpen(false); }}>View {group}</Button></TableCell>}</TableRow>))}</TableBody>
-      </Table></TableContainer></DialogContent><DialogActions><Button onClick={() => setTableOpen(false)}>Close</Button></DialogActions>
+        <TableBody>{groups.flatMap((group) => legendKeys.map((key) => <TableRow key={`${group}-${key}`}><TableCell>{group}</TableCell><TableCell>{timelineModeInfo(key).label}</TableCell><TableCell align="right">{formatCount(getL1(group, key))}</TableCell>{compare && <TableCell align="right">{formatCount(getL2(group, key))}</TableCell>}{updateYear && <TableCell><Button size="small" onClick={() => { updateYear(group); setTableOpen(false); }}>View {group}</Button></TableCell>}</TableRow>))}</TableBody>
+      </Table></TableContainer></DialogContent><DialogActions>
+        <Button onClick={() => saveJson(compare ? { level1: data, level2 } : data,
+          `odin-scan-counts-${"Years" in data ? "annual" : data.Year}.json`, stringifyPilotJson)}>Download counts JSON</Button>
+        <Button onClick={() => setTableOpen(false)}>Close</Button>
+      </DialogActions>
     </Dialog>
     {tooltipData && !inspectOpen && <Popper id={tooltipId} open anchorEl={tooltipData.anchor} placement="top" popperOptions={{ strategy: "fixed" }}
       modifiers={[
@@ -199,12 +234,12 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
         <Typography variant="subtitle2">{periodTitle(tooltipData.group)} · FM {timelineModeInfo(tooltipData.key).label}</Typography>
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>{timelineModeInfo(tooltipData.key).spec}</Typography>
         <Box sx={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 0.5, fontSize: 14, fontVariantNumeric: "tabular-nums" }}>
-          <Box component="span" sx={{ fontWeight: tooltipData.level === 1 ? 700 : 400 }}>L1 count</Box><Box component="span" sx={{ textAlign: "right", fontWeight: tooltipData.level === 1 ? 700 : 400 }}>{tooltipCount(tooltipData.valueL1)}</Box>
-          {compare && <><Box component="span" sx={{ fontWeight: tooltipData.level === 2 ? 700 : 400 }}>L2 count</Box><Box component="span" sx={{ textAlign: "right", fontWeight: tooltipData.level === 2 ? 700 : 400 }}>{tooltipCount(tooltipData.valueL2)}</Box>
-            {tooltipData.ratio !== null && <><Box component="span">L2 / L1</Box><Box component="span" sx={{ textAlign: "right" }}>{(tooltipData.ratio * 100).toFixed(1)} %</Box></>}</>}
+          <Box component="span" sx={{ fontWeight: tooltipData.level === 1 ? 700 : 400 }}>L1 count</Box><Box component="span" sx={{ textAlign: "right", fontWeight: tooltipData.level === 1 ? 700 : 400 }}>{formatCount(tooltipData.valueL1)}</Box>
+          {compare && <><Box component="span" sx={{ fontWeight: tooltipData.level === 2 ? 700 : 400 }}>L2 count</Box><Box component="span" sx={{ textAlign: "right", fontWeight: tooltipData.level === 2 ? 700 : 400 }}>{formatCount(tooltipData.valueL2)}</Box>
+            {tooltipData.ratio !== null && <><Box component="span">L2 / L1</Box><Box component="span" sx={{ textAlign: "right" }}>{formatMeasurement(tooltipData.ratio * 100)} %</Box></>}</>}
         </Box>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>Range: {timelineModeInfo(tooltipData.key).freq}{/^[\d.\s,-]+$/.test(timelineModeInfo(tooltipData.key).freq) && " GHz"}</Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>Click or press Enter to inspect</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>Range: {showBand(timelineModeInfo(tooltipData.key).freq)}{/^[\d.\s,-]+$/.test(timelineModeInfo(tooltipData.key).freq) && " GHz"}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>{drillYear ? `Select to view months in ${tooltipData.group}` : "Select to inspect counts"}</Typography>
       </Box>
     </Popper>}
   </Box>;

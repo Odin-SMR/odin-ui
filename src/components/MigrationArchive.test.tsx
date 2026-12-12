@@ -28,12 +28,6 @@ const fixture = (path: string) => {
 const mount = async () => {
   await act(async () => { root.render(<MigrationArchive />); await new Promise((resolve) => setTimeout(resolve, 25)); });
 };
-const openMenu = async (label: string) => {
-  await act(async () => { Array.from(document.querySelectorAll("button")).find((button) => button.textContent === label)!.click(); });
-};
-const closeMenu = async (label: string) => {
-  await act(async () => { document.querySelector<HTMLButtonElement>(`button[aria-label="Close ${label}"]`)!.click(); await new Promise((resolve) => setTimeout(resolve, 200)); });
-};
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
@@ -84,14 +78,13 @@ describe("complete archive migration view", () => {
     const fetch = vi.fn((path: string) => Promise.resolve(reply(fixture(path).body)));
     vi.stubGlobal("fetch", fetch); await mount();
     expect(container.textContent).toContain("Scan 1000 · AC2 · FM 1");
-    await openMenu("Scan details & downloads");
-    expect(document.body.textContent).toContain("Altitude: 20000 m to 60000 m");
+    expect(document.body.textContent).toContain("Altitude: 20 km to 60 km");
     expect(container.textContent).toContain("Archived versions: 1, 8, 9");
 
     expect(container.textContent).toContain("1484 of 1484 channels plotted");
     expect(container.querySelectorAll('[data-spectrum-line="true"]')).toHaveLength(2);
     const scanTable = container.querySelector<HTMLTableElement>('table[aria-label="Archive scans"]')!;
-    expect(scanTable.closest("details")?.open).toBe(false);
+    expect(scanTable.closest("details")).toBeNull();
     const spectrum = container.querySelector('svg[aria-label="Brightness temperature spectrum"]')!;
     expect(spectrum.compareDocumentPosition(scanTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(container.textContent).toContain("Archive timeline release fixture-full");
@@ -100,8 +93,6 @@ describe("complete archive migration view", () => {
     const paths = fetch.mock.calls.map(([path]) => path);
     expect(paths.filter((path) => path.includes("level1/") || path.includes("freqmode_info/")).every((path) => path.includes("backend=AC2"))).toBe(true);
     expect(document.querySelector('a[href*="L1b/"]')?.getAttribute("href")).toBe("/rest_api/migration/v1/level1/1/1000/L1b/?backend=AC2&release_id=fixture-full");
-    await closeMenu("Scan details & downloads");
-    await openMenu("Archive details");
     expect(document.body.textContent).toContain("Reconstructed spectra: AC1 and AC2, version 8");
   });
   it("shows storage failures separately from honest empty discovery", async () => {
@@ -148,7 +139,6 @@ describe("complete archive migration view", () => {
     expect(container.textContent).toContain("Scan 9000 · AOS · FM 5");
     expect(container.textContent).toContain("Reconstructed spectra are unavailable for AOS");
     expect(fetch.mock.calls.some(([path]) => path.includes("/L1b/"))).toBe(false);
-    await openMenu("Scan details & downloads");
     const download = Array.from(document.querySelectorAll('button')).find((button) => button.textContent === "Download spectra JSON");
     expect(download?.disabled).toBe(true);
   });

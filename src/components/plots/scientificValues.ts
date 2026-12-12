@@ -1,3 +1,6 @@
+import { scaleLinear } from "@visx/scale";
+import { formatMeasurement } from "./displayNumbers";
+
 export const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
@@ -34,56 +37,67 @@ export function bandMembership(bounds: (number | null)[][] | undefined, channels
 export const exactValue = (value: unknown, unit = "") =>
   finite(value) ? `${Object.is(value, -0) ? "-0" : String(value)}${unit}` : "Missing";
 
-type FrequencyTick = { value: number; label: string };
+type AxisTick = { value: number; coordinate: number; label: string; anchor: "start" | "middle" | "end" };
 
-/** Axis rounding follows the tick interval, independently of source precision. */
-function frequencyTickLabel(value: number, step: number) {
-  if (value === 0) return "0";
-  const stepExponent = Math.floor(Math.log10(step));
-  if (Math.abs(value) >= 1e6 || Math.abs(value) < 1e-3) {
-    const decimals = Math.max(0, Math.min(16, Math.floor(Math.log10(Math.abs(value))) - stepExponent + 1));
-    const [mantissa, exponent] = value.toExponential(decimals).split("e");
-    return `${Number(mantissa)}e${Number(exponent)}`;
-  }
-  return String(Number(value.toFixed(Math.max(0, Math.min(20, 1 - stepExponent)))));
-}
-
-/** Keep 12px frequency labels distinct and spaced; narrow ranges may share an explicit origin. */
-export function frequencyAxis(minimum: number, maximum: number, plotWidth: number) {
+/** Tick coordinates and their labels are in display units. The reference
+ * and absolute tick values stay in the scale's original data units. */
+export function numericAxis(scale: ReturnType<typeof scaleLinear<number>>, count: number, plotWidth?: number, sourceUnitsPerDisplayUnit = 1) {
+  const [minimum, maximum] = scale.domain();
   const span = maximum - minimum;
-  const build = (count: number, reference: number): FrequencyTick[] => {
-    const step = span / (count - 1);
-    return Array.from({ length: count }, (_, index) => {
-      const value = index === count - 1 ? maximum : minimum + index * step;
-      return { value, label: frequencyTickLabel(value - reference, step) };
-    });
-  };
-  const fits = (ticks: FrequencyTick[]) => {
-    if (new Set(ticks.map((tick) => tick.label)).size !== ticks.length) return false;
-    let previousEnd = -Infinity;
-    return ticks.every((tick, index) => {
-      // Conservative text bounds for numeric Roboto labels at 12px; no sample is rounded here.
-      const labelWidth = tick.label.length * 7.5;
-      const position = (tick.value - minimum) / span * plotWidth;
-      const start = index === 0 ? position : index === ticks.length - 1 ? position - labelWidth : position - labelWidth / 2;
-      const end = start + labelWidth;
-      const clear = start >= 0 && end <= plotWidth && start >= previousEnd + 8;
-      previousEnd = end;
-      return clear;
-    });
-  };
-  const choose = (reference: number) => {
-    for (const count of [5, 4, 3, 2]) {
-      const ticks = build(count, reference);
-      if (fits(ticks)) return ticks;
+  const centre = minimum + span / 2;
+  const referenceTerms: string[] = [];
+  let reference = 0;
+  const displayScale = () => scale.copy().domain([
+    (minimum - reference) / sourceUnitsPerDisplayUnit,
+    (maximum - reference) / sourceUnitsPerDisplayUnit,
+  ]);
+  const result = (ticks: AxisTick[]) => ({
+    // Place marks in offset coordinates. Adding a large reference before
+    // scaling can shift a mark by an entire pixel or more at extreme zoom.
+    scale: displayScale(),
+    ticks, reference: referenceTerms.length ? reference : null,
+    referenceLabel: referenceTerms.length ? referenceTerms.join("") : null,
+  });
+  let best = result([]);
+  // Each added term captures up to four more significant digits of the
+  // centre. The sum is the actual offset used for mapping ticks back to data.
+  for (let part = 0; part <= 5; part++) {
+    const relative = displayScale();
+    for (let budget = count; budget >= 1; budget--) {
+      const ticks: AxisTick[] = [];
+      let previousEnd = -Infinity;
+      const candidates = relative.ticks(budget);
+      for (const coordinate of candidates) {
+        const value = coordinate * sourceUnitsPerDisplayUnit + reference;
+        const label = formatMeasurement(coordinate);
+        if (!finite(value) || value < minimum || value > maximum || Number(label) !== coordinate) break;
+        if (ticks.length && value <= ticks[ticks.length - 1].value) break;
+        let anchor: AxisTick["anchor"] = "middle";
+        if (plotWidth !== undefined) {
+          const px = (coordinate * sourceUnitsPerDisplayUnit - (minimum - reference)) / span * plotWidth;
+          const width = 7.5 * label.length;
+          if (px - width / 2 < 0) anchor = "start";
+          else if (px + width / 2 > plotWidth) anchor = "end";
+          const start = px - (anchor === "start" ? 0 : anchor === "end" ? width : width / 2);
+          if (start < 0 || start < previousEnd + 8 || start + width > plotWidth) break;
+          previousEnd = start + width;
+        }
+        ticks.push({ value, coordinate, label, anchor });
+      }
+      // Keep the entire regular interval, or try a coarser one.
+      if (ticks.length !== candidates.length) continue;
+      if (ticks.length >= Math.min(3, count)) return result(ticks);
+      if (ticks.length > best.ticks.length) best = result(ticks);
     }
-    return build(2, reference);
-  };
-  const absolute = choose(0);
-  if (absolute.length >= 3 && fits(absolute)) return { reference: null, ticks: absolute };
-  const relative = choose(minimum);
-  if (minimum !== 0 && (relative.length > absolute.length || !fits(absolute))) return { reference: minimum, ticks: relative };
-  return { reference: null, ticks: absolute };
+    const residual = centre - reference;
+    const term = Number(residual.toPrecision(4));
+    if (!finite(term) || term === 0 || !finite(reference + term) || reference + term === reference) break;
+    reference += term;
+    const displayedTerm = term / sourceUnitsPerDisplayUnit;
+    referenceTerms.push(referenceTerms.length
+      ? `${term < 0 ? " − " : " + "}${formatMeasurement(Math.abs(displayedTerm))}` : formatMeasurement(displayedTerm));
+  }
+  return best;
 }
 
 export function saveJson(value: unknown, filename: string, encode = (input: unknown) => JSON.stringify(input, null, 2)) {

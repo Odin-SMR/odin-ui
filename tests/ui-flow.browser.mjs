@@ -1,4 +1,4 @@
-// Navigation, progressive disclosure and responsive acceptance against local assets.
+// Archive navigation, visible guide content and responsive acceptance against local assets.
 import { servePublicCalendar, statisticsHeaders } from "./public-calendar-fixture.mjs";
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -35,10 +35,10 @@ try {
     };
     for (const width of [320, 390, 768, 1440]) {
       await page.setViewportSize({width, height:1000});
-      for (const path of ['/', '/instrument', '/data_access', '/data_access/quickstart', '/explore', '/data_access/files', '/data_access/files#parquet-archive', '/data_access/api']) {
+      for (const path of ['/', '/mission', '/instrument', '/data_access', '/data_access/odin-mcp', '/data_access/quickstart', '/explore', '/data_access/files', '/data_access/files#parquet-archive', '/data_access/api', '/news', '/documentation', '/data_access/parquet-guide', '/data_access/parquet-schema']) {
         const before = receipt.requests.length;
         await page.goto(origin + path); await settle();
-        if (path === '/') assert.equal(receipt.requests.length, before, 'Mission does not request scientific API data');
+        if (path === '/') assert.equal(receipt.requests.length, before, 'Home does not request scientific API data');
         assert.equal(await page.locator('main h1').count(), 1);
         assert.ok(!/Page not found/.test(await page.title()));
         for (const textSize of [100, 200]) {
@@ -48,27 +48,43 @@ try {
           receipt.layouts.push({theme, width, path, textSize});
         }
         await page.evaluate(() => document.documentElement.style.fontSize = '100%');
-        if ([390,1440].includes(width) && ['/', '/instrument', '/data_access', '/data_access/quickstart', '/explore'].includes(path)) await page.screenshot({path:`${output}/${theme}-${width}-${path.replaceAll('/','_') || 'mission'}.png`, fullPage:true});
+        if ([390,1440].includes(width) && ['/', '/mission', '/instrument', '/data_access', '/data_access/odin-mcp', '/data_access/quickstart', '/explore'].includes(path)) await page.screenshot({path:`${output}/${theme}-${width}-${path.replaceAll('/','_') || 'mission'}.png`, fullPage:true});
       }
     }
     await page.setViewportSize({width:390,height:1000});
     await page.goto(origin); await settle();
-    await page.getByRole('button', {name:'Open navigation menu'}).click();
-    const mobile = page.getByRole('navigation', {name:'Mobile navigation'});
-    for (const label of ['Mission', 'Instrument', 'Use data', 'Explore']) assert.equal(await mobile.getByRole('link',{name:label,exact:true}).count(),1);
-    await mobile.getByRole('link',{name:'Use data',exact:true}).click(); await settle();
-    await page.getByRole('link',{name:'Start the L2 quickstart'}).click(); await settle();
-    await page.getByRole('button',{name:'Find a region',exact:true}).click();
-    assert.match(await page.locator('pre[aria-label="SQL · tropical or polar scans"]').innerText(),/lat_1d/);
-    assert.ok(await page.getByText('Try a simple altitude-binned mean',{exact:true}).isVisible());
-    await page.getByText('Try a simple altitude-binned mean',{exact:true}).click();
-    assert.ok(await page.locator('pre[aria-label="SQL · illustrative mean"]').isVisible());
-    await page.getByText('Open the file in Python',{exact:true}).click();
-    assert.ok(await page.locator('pre[aria-label="Open verified Parquet"]').isVisible());
+    const nav = page.getByRole('navigation', {name:'Main navigation'});
+    assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Explore data','About the mission','Access data']);
+    const netcdf = 'https://odin-l2netcdf.s3.eu-north-1.amazonaws.com/dataset-20261120/index.html';
+    const heroLinks = page.locator('main header a');
+    assert.deepEqual(await heroLinks.allTextContents(), ['Explore data']);
+    assert.equal(await heroLinks.getAttribute('href'), '/explore');
+    const library = page.getByRole('link',{name:'Documents and articles'});
+    await library.focus(); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.id === 'mission-library');
+    await page.keyboard.press('Tab');
+    assert.ok(await page.getByRole('link',{name:'Processing and validation documents'}).evaluate(el => el === document.activeElement));
+    await nav.getByRole('link',{name:'About the mission'}).click();
+    await page.getByRole('heading',{name:'About the mission',level:1}).waitFor();
+    await page.getByRole('link',{name:'Processing and validation documents'}).click();
+    await page.getByRole('heading',{name:'Odin/SMR documentation',level:1}).waitFor();
+    assert.equal(await nav.getByRole('link',{name:'About the mission'}).getAttribute('aria-current'),'location');
+    await nav.getByRole('link',{name:'Access data'}).click();
+    await page.getByRole('heading',{name:'Access data',level:1}).waitFor();
+    assert.equal(await page.getByRole('link',{name:'Browse NetCDF files',exact:true}).getAttribute('href'),netcdf);
+    await page.getByRole('link',{name:'Set up Odin MCP'}).click();
+    await page.getByRole('heading',{name:'LLM-assisted queries',level:1}).waitFor();
+    await nav.getByRole('link',{name:'Access data'}).click();
+    await page.getByRole('link',{name:'Read one Parquet file'}).click();
+    await page.getByRole('heading', {name:'Read one Parquet file'}).waitFor();
+    assert.match(await page.locator('pre[aria-label="Count scans"]').innerText(),/count\(DISTINCT scan_id\)/);
+    await page.getByRole('navigation', {name:'Parquet example sections'}).getByRole('link', {name:'Further analysis'}).click();
+    await page.waitForURL(origin + '/data_access/quickstart#quickstart-query');
+    assert.ok(await page.getByRole('heading',{name:'Further analysis'}).isVisible());
     const download = page.waitForEvent('download');
     await page.getByRole('link',{name:'Download Python example'}).click();
     assert.equal((await download).suggestedFilename(),'l2-quickstart.py');
-    receipt.journeys.push(`${theme}: mobile navigation → quickstart → region SQL → optional mean → Python download`);
+    receipt.journeys.push(`${theme}: mobile navigation → quickstart → analysis section → Python download`);
     for (const hash of ['#parquet-access','#parquet-archive','#level2-api','#level1-api','#archive-api','#scientific-use']) {
       await page.goto(origin + '/data_access' + hash); await settle();
       const target = page.locator(hash); await target.waitFor();
@@ -77,13 +93,24 @@ try {
       assert.ok(await target.evaluate(el => {const r = el.getBoundingClientRect(); return r.top >= -1 && r.top < innerHeight;}), `Legacy ${hash} scrolls to destination`);
     }
     receipt.journeys.push(`${theme}: six legacy fragment links redirect and scroll correctly`);
+    for (const [hash, destination] of [['mission-title','/mission'],['science-title','/mission#articles']]) {
+      await page.goto(origin + '/#' + hash);
+      await page.waitForURL(origin + destination);
+      await page.getByRole('heading',{name:'About the mission',level:1}).waitFor();
+    }
+    for (const id of ['quickstart-interpret','quickstart-query']) {
+      await page.goto(origin + '/data_access/quickstart#' + id);
+      await page.locator('#' + id).waitFor();
+      await page.waitForFunction(id => document.activeElement?.id === id, id);
+    }
+    receipt.journeys.push(`${theme}: legacy mission and example bookmarks reach their content`);
     await page.goto(origin+'/explore'); await settle();
-    await page.getByRole('link',{name:'Explore L2 profiles',exact:true}).click();
+    await page.getByRole('link',{name:'Atmospheric profiles',exact:true}).click();
     await page.getByRole('heading',{level:1,name:'Level 2 retrievals',exact:true}).waitFor(); await settle();
     assert.match(await page.locator('h1').innerText(),/Level 2/);
-    await page.getByRole('link',{name:'← Explore observations',exact:true}).click();
-    await page.getByRole('heading',{level:1,name:'Get to know the observations',exact:true}).waitFor(); await settle();
-    await page.getByRole('link',{name:'Explore L1 spectra',exact:true}).click();
+    await page.getByRole('link',{name:'← Explore data',exact:true}).click();
+    await page.getByRole('heading',{level:1,name:'Explore data',exact:true}).waitFor(); await settle();
+    await page.getByRole('link',{name:'Measured spectra',exact:true}).click();
     await page.getByRole('heading',{level:1,name:'Level 1 observations',exact:true}).waitFor(); await settle();
     assert.match(await page.locator('h1').innerText(),/Level 1/);
     receipt.journeys.push(`${theme}: Explore → L2 calendar → back → L1 calendar`);

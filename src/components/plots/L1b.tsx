@@ -12,7 +12,6 @@ import utc from "dayjs/plugin/utc";
 import { useState, type RefObject } from "react";
 import { usePublicL1Dataset, type L1Release } from "../../hooks/PublicL1";
 import { pilotL1bSchema, stringifyPilotJson } from "../../odinApi/pilot";
-import { InspectMenu } from "../InspectMenu";
 import PilotSpectrum from "./PilotSpectrum";
 import { finite, saveJson } from "./scientificValues";
 
@@ -28,18 +27,18 @@ export function L1BPlots({ scanid, freqmode, path, release }: SpectrumProps) {
   const timestamp = finite(mjd) ? dayjs.utc("1858-11-17T00:00:00Z").add(mjd * 86400000, "ms") : null;
   return <Card variant="outlined">
     <CardHeader sx={{ flexWrap: "wrap", gap: 1, "& .MuiCardHeader-content": { minWidth: 0, flex: "1 1 12rem" } }} title="Brightness temperature spectra" subheader={`FM ${freqmode} · Scan ${scanid}`} slotProps={{ title: { component: "h2", variant: "h6" }, subheader: { sx: { overflowWrap: "anywhere" } }, action: { sx: { m: 0, alignSelf: "center" } } }} action={
-      <InspectMenu label="Download" buttonLabel={<DownloadIcon />} title="Scan data and provenance" description="Download the original response with all spectra and metadata." disabled={!data}>
-        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>FM {freqmode} · Scan {scanid}<br />{timestamp?.isValid() ? timestamp.toISOString() : "UTC time unavailable"}</Typography>
-        <Typography variant="body2">{request.validated ? "Validated S3 release" : "S3 export awaiting full validation"} · {request.release}. Frequency = IFreqGrid + LOFreq[0]. Download retains all spectra and the original metadata.</Typography>
-        <Button component="a" href={path} target="_blank" rel="noopener">Open release-pinned JSON</Button>
-        <Button variant="outlined" onClick={() => saveJson(data, `${data?.ScanID?.[0] ?? scanid}.json`, stringifyPilotJson)}>Download scan JSON</Button>
-      </InspectMenu>
+      <Button startIcon={<DownloadIcon />} disabled={!data} onClick={() => saveJson(data, `${data?.ScanID?.[0] ?? scanid}.json`, stringifyPilotJson)}>Download scan JSON</Button>
     } />
     <CardContent><Stack spacing={2}>
       {request.loading && <Stack direction="row" sx={{ gap: 1, alignItems: "center" }} role="status"><CircularProgress size={20} /><Typography>Loading spectra…</Typography></Stack>}
       {request.error && <Alert severity="error" action={<Button color="inherit" onClick={() => { setRetry(retry + 1); }}>Retry</Button>}>Spectra could not be loaded. {request.error}</Alert>}
       {data && <>
         <PilotSpectrum data={data} frequencyReference="first" />
+        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+          {timestamp?.isValid() ? timestamp.toISOString() : "UTC time unavailable"} · {request.validated ? "Validated S3 release" : "S3 export awaiting full validation"} · {request.release}
+        </Typography>
+        <Typography variant="caption">Frequency (GHz) = (IFreqGrid + LOFreq[0]) / 10⁹. The JSON includes every spectrum and its original metadata.</Typography>
+        <Button component="a" href={path} target="_blank" rel="noopener" sx={{ alignSelf: "flex-start" }}>Open release-pinned JSON</Button>
       </>}
     </Stack></CardContent>
   </Card>;

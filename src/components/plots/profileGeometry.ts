@@ -1,5 +1,9 @@
 import { finite } from "./scientificValues";
 
+// Temperature retrievals are named products. Gas products can also carry a
+// supporting temperature array on their retrieval grid.
+export const isTemperatureProduct = (name: string) => /^Temperature\b/i.test(name);
+
 export type AltitudeBin = { lower: number; upper: number };
 
 /** Midpoint display bins, not averaging-kernel resolution or supplied bounds.

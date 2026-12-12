@@ -1,3 +1,4 @@
+import { formatAltitude, formatCoordinate, formatCount, formatMeasurement } from "./plots/displayNumbers";
 import { OdinCalendar } from "./OdinCalendar";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
@@ -24,7 +25,6 @@ import {
 } from "../odinApi/pilot";
 import { OdinTrack } from "./plots/OdinTrack";
 import PilotSpectrum from "./plots/PilotSpectrum";
-import { InspectMenu } from "./InspectMenu";
 
 const statusLabels = {
   not_configured: "Awaiting migration", not_started: "Awaiting migration", planning: "Planning", exporting: "Exporting", validating: "Validating",
@@ -100,7 +100,7 @@ export default function MigrationPilot() {
   const failed = status && ["failed", "limit_exceeded", "interrupted", "unavailable"].includes(status.status);
   const calendarEvents = (calendar.data?.Data ?? []).map((row) => ({
     id: `${row.Date}-${row.Backend}-${row.FreqMode}`, start: row.Date,
-    title: `FM${row.FreqMode} · ${row.NumScan}`, allDay: true,
+    title: `FM${row.FreqMode} · ${formatCount(row.NumScan)}`, allDay: true,
     extendedProps: { mode: row.FreqMode },
   }));
 
@@ -125,40 +125,15 @@ export default function MigrationPilot() {
             {status && <>
               <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>Release: {status.release_id ?? "Awaiting release"}</Typography>
               <Typography variant="body2">Pilot dates (UTC): {dates.length ? dates.join(", ") : "Coverage has not yet been published"}</Typography>
-              <Box component="details" open={!ready}><Box component="summary" sx={{ cursor: "pointer", py: 1, minHeight: 44 }}>Transfer details</Box><Stack spacing={1}>
-              {ready ? <Typography variant="body2">{Object.keys(status.tables).length} tables · {totals.rows.toLocaleString()} committed rows · {totals.files.toLocaleString()} files</Typography>
-                : <Typography variant="body2">Validated table totals will appear when verification finishes.</Typography>}
-              {!ready && status.counters && <Box>
-                <Typography variant="body2">
-                  {status.counters.export_rows !== undefined && <>{status.counters.export_rows.toLocaleString()} rows exported. </>}
-                  {status.counters.committed_files !== undefined && <>{status.counters.committed_files.toLocaleString()} files written. </>}
-                  {status.counters.validation_rows !== undefined && <>{status.counters.validation_rows.toLocaleString()} source rows read for validation. </>}
-                  {status.counters.source_read_bytes !== undefined && <>{(status.counters.source_read_bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 2 })} GiB read from the source.</>}
-                </Typography>
-                {status.current_table && <Typography variant="caption">Current table: {status.current_table}</Typography>}
-              </Box>}
-              </Stack></Box>
+              <Button href="#pilot-validation" sx={{ alignSelf: "flex-start" }}>Release and validation</Button>
               {!ready && <Alert severity={failed ? "error" : "info"}>
                 {failed ? `The migration cannot serve this slice. ${status.error ?? "Check migration results before retrying."}` : "Discovery opens after the migration has finished and validation has passed. Status refreshes every 30 seconds."}
               </Alert>}
-              <InspectMenu label="Pilot details" description="Excluded tables and committed counts"><Stack spacing={1}>
-              {status.exclusions.length > 0 && <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>Excluded tables: {status.exclusions.join(", ")}</Typography>}
-              {Object.keys(status.tables).length > 0 && <Box component="details">
-                <Box component="summary" sx={{ cursor: "pointer", py: 1, minHeight: 44 }}>Migration results by table</Box>
-                <TableContainer sx={{ maxHeight: 300 }}>
-                  <Table size="small" aria-label="Migration results by table">
-                    <TableHead><TableRow><TableCell>Table</TableCell><TableCell align="right">Rows</TableCell><TableCell align="right">Files</TableCell></TableRow></TableHead>
-                    <TableBody>{Object.entries(status.tables).map(([name, table]) => <TableRow key={name}>
-                      <TableCell>{name}</TableCell><TableCell align="right">{table.rows.toLocaleString()}</TableCell><TableCell align="right">{table.files.toLocaleString()}</TableCell>
-                    </TableRow>)}</TableBody>
-                  </Table>
-                </TableContainer>
-              </Box>}
-              </Stack></InspectMenu>
             </>}
           </Stack>
         </Paper>
 
+        <Typography component="h2" variant="h5">Find observations</Typography>
         <Stack direction={{ xs: "column", sm: "row" }} spacing={2} useFlexGap sx={{ flexWrap: "wrap" }}>
           <TextField label="Observation day (UTC)" type="date" value={date} disabled={!ready} sx={{ minWidth: 240 }}
             onChange={(event) => changeDate(event.target.value)}
@@ -167,6 +142,7 @@ export default function MigrationPilot() {
             sx={{ minWidth: 180 }} onChange={(event) => { setSelectedMode(Number(event.target.value)); setSelectedScan(undefined); }}>
             {modes.map((value) => <MenuItem key={value} value={value}>FM {value}</MenuItem>)}
           </TextField>
+          {ready && covered && <Button href="#pilot-calendar">Monthly catalogue</Button>}
         </Stack>
         {ready && !covered && <Alert severity="warning">This date is outside the pilot coverage. Select an exported day; the pilot cannot supply the rest of the mission.</Alert>}
         {calendar.loading && <Typography role="status">Loading pilot discovery…</Typography>}
@@ -174,17 +150,8 @@ export default function MigrationPilot() {
         {calendar.data && calendar.data.Data.length === 0 && <Alert severity="info">This exported day contains no frequency-mode records.</Alert>}
 
         {ready && covered && <>
-          <Box component="details"><Box component="summary" sx={{ cursor: "pointer", py: 1, minHeight: 44 }}>Choose from the monthly catalogue</Box>
-            <Paper variant="outlined" sx={{ p: 2, mt: 1 }}>
-              <Typography component="h2" variant="h6">{dayjs(date).format("MMMM YYYY")} · pilot coverage</Typography>
-              <Typography variant="caption">Frequency mode · number of scans</Typography>
-              <OdinCalendar loading={calendar.loading} unavailable={!!calendar.error} events={calendarEvents} month={dayjs.utc(date).startOf("month")} minDate={dates[0]} maxDate={lastDate}
-                setMonth={(next) => { const candidate = dates.find((value) => value.startsWith(next.format("YYYY-MM"))); if (candidate) changeDate(candidate); }}
-                onSelect={(event) => { changeDate(event.start.slice(0, 10)); setSelectedMode(Number(event.extendedProps?.mode)); }} />
-            </Paper>
-          </Box>
           <Paper variant="outlined" sx={{ p: 2, minHeight: { xs: 420, md: 480 }, display: "flex", flexDirection: "column", minWidth: 0 }}>
-            <Typography component="h2" variant="h6">Scan start locations · {date} · FM {mode}</Typography>
+            <Typography component="h2" variant="h6" tabIndex={-1} id="pilot-observation">Scan start locations · {date} · FM {mode}</Typography>
             <OdinTrack data={track} scanid={scan} selectedScanid={setSelectedScan} loading={scans.loading} />
           </Paper>
           {omitted > 0 && <Typography variant="caption">{omitted} scans have missing or invalid start coordinates and are omitted from the map.</Typography>}
@@ -195,38 +162,72 @@ export default function MigrationPilot() {
         {scans.data && !scanRows.length && <Alert severity="info">No scans are stored for this day and frequency mode.</Alert>}
         {scan !== undefined && mode !== undefined && release && <Paper variant="outlined" sx={{ p: 2 }}>
           <Stack spacing={2}>
-            <Typography variant="h6">Scan {scan} · FM {mode}</Typography>
+            <Typography component="h2" variant="h6" tabIndex={-1} id="pilot-scan">Scan {scan} · FM {mode}</Typography>
             {log.loading && <Typography role="status">Loading scan log…</Typography>}
             {log.error && <Alert severity="error">Scan log failed: {log.error}</Alert>}
-            <InspectMenu label="Scan details & downloads" description="Exact scan metadata, raw quality and source JSON"><Stack spacing={2}>
-            {log.data && [log.data.Data].map((row, index) => <Typography key={index} variant="body2">
-              {showValue(row.DateTime)} · Altitude: {showValue(row.AltStart, " m")} to {showValue(row.AltEnd, " m")} · Solar zenith angle: {showValue(row.SunZD, "°")} · Quality: {showValue(row.Quality)}
-            </Typography>)}
-            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-              <Button disabled={!log.data} onClick={() => { if (log.data) downloadResponse(log.data, release, pilotPaths.log(mode, scan, release), `${scan}-log`); }}>Download log JSON</Button>
-              <Button disabled={!spectra.data} onClick={() => { if (spectra.data) downloadResponse(spectra.data, release, pilotPaths.spectra(mode, scan, release), `${scan}-l1b`); }}>Download spectra JSON</Button>
-              <Button component="a" href={pilotPaths.spectra(mode, scan, release)} target="_blank" rel="noopener">Open source JSON</Button>
+            <Stack component="section" aria-label="Scan details and downloads" spacing={1}>
+              {log.data && [log.data.Data].map((row, index) => <Typography key={index} variant="body2">
+                {showValue(row.DateTime)} · Altitude: {formatAltitude(row.AltStart)} to {formatAltitude(row.AltEnd)} · Solar zenith angle: {formatMeasurement(row.SunZD, "°")} · Quality: {showValue(row.Quality)}
+              </Typography>)}
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+                <Button disabled={!log.data} onClick={() => { if (log.data) downloadResponse(log.data, release, pilotPaths.log(mode, scan, release), `${scan}-log`); }}>Download log JSON</Button>
+                <Button disabled={!spectra.data} onClick={() => { if (spectra.data) downloadResponse(spectra.data, release, pilotPaths.spectra(mode, scan, release), `${scan}-l1b`); }}>Download spectra JSON</Button>
+                <Button component="a" href={pilotPaths.spectra(mode, scan, release)} target="_blank" rel="noopener">Open source JSON</Button>
+              </Stack>
+              <Typography variant="caption">Downloads preserve the API values, metadata and quality flags, and add a Pilot field identifying this release and source URL. Quality values are shown as stored; they have not been interpreted as a pass/fail filter.</Typography>
             </Stack>
-            <Typography variant="caption">Downloads preserve the API values, metadata and quality flags, and add a Pilot field identifying this release and source URL. Quality values are shown as stored; they have not been interpreted as a pass/fail filter.</Typography>
-            </Stack></InspectMenu>
             {spectra.loading && <Typography role="status">Loading pilot spectra…</Typography>}
             {spectra.error && <Alert severity="error">Pilot spectra failed: {spectra.error}</Alert>}
             {spectra.data && <PilotSpectrum key={`${release}-${mode}-${scan}`} data={spectra.data.Data} />}
           </Stack>
         </Paper>}
         {!!scanRows.length && <Paper variant="outlined" sx={{ p: 2 }}>
-          <Box component="details"><Box component="summary" sx={{ cursor: "pointer", py: 1, minHeight: 44 }}>Scan list · {scanRows.length} records</Box><Typography variant="h6">Scans · {date} · FM {mode}</Typography>
+          <Box><Typography component="h2" variant="h6" gutterBottom>Scan list · {scanRows.length} records · {date} · FM {mode}</Typography>
           <TableContainer sx={{ maxHeight: 320 }}>
             <Table stickyHeader sx={{ minWidth: 760, "& th": { whiteSpace: "nowrap" } }} size="small" aria-label="Pilot scans">
               <TableHead><TableRow><TableCell>Scan ID</TableCell><TableCell>Time (UTC)</TableCell><TableCell>Latitude (°)</TableCell><TableCell>Longitude (°)</TableCell><TableCell>Quality</TableCell><TableCell>Spectra</TableCell></TableRow></TableHead>
               <TableBody>{scanRows.map((row) => <TableRow key={row.ScanID} selected={row.ScanID === scan}>
-                <TableCell><Button size="small" onClick={() => setSelectedScan(row.ScanID)}>{row.ScanID}</Button></TableCell>
-                <TableCell>{showValue(row.DateTime)}</TableCell><TableCell>{showValue(row.LatStart)}</TableCell><TableCell>{showValue(row.LonStart)}</TableCell><TableCell>{showValue(row.Quality)}</TableCell><TableCell>{showValue(row.NumSpec)}</TableCell>
+                <TableCell><Button size="small" onClick={() => { setSelectedScan(row.ScanID); requestAnimationFrame(() => document.getElementById("pilot-scan")?.focus()); }}>{row.ScanID}</Button></TableCell>
+                <TableCell>{showValue(row.DateTime)}</TableCell><TableCell>{formatCoordinate(row.LatStart)}</TableCell><TableCell>{formatCoordinate(row.LonStart)}</TableCell><TableCell>{showValue(row.Quality)}</TableCell><TableCell>{showValue(row.NumSpec)}</TableCell>
               </TableRow>)}</TableBody>
             </Table>
           </TableContainer></Box>
         </Paper>}
 
+        {ready && covered && <Paper component="section" id="pilot-calendar" aria-label="Monthly catalogue" variant="outlined" sx={{ p: 2, mt: 1 }}>
+          <Typography component="h2" variant="h6">{dayjs(date).format("MMMM YYYY")} · pilot coverage</Typography>
+          <Typography variant="caption">Frequency mode · number of scans</Typography>
+          <OdinCalendar loading={calendar.loading} unavailable={!!calendar.error} events={calendarEvents} month={dayjs.utc(date).startOf("month")} minDate={dates[0]} maxDate={lastDate}
+            setMonth={(next) => { const candidate = dates.find((value) => value.startsWith(next.format("YYYY-MM"))); if (candidate) changeDate(candidate); }}
+            onSelect={(event) => { requestAnimationFrame(() => document.getElementById("pilot-observation")?.focus()); changeDate(event.start.slice(0, 10)); setSelectedMode(Number(event.extendedProps?.mode)); }} />
+        </Paper>}
+        {status && <Box component="section" aria-labelledby="pilot-validation" sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}>
+          <Typography id="pilot-validation" component="h2" variant="h5" gutterBottom>Release and validation</Typography>
+          <Stack spacing={1}>
+            {ready ? <Typography variant="body2">{Object.keys(status.tables).length} tables · {totals.rows.toLocaleString()} committed rows · {totals.files.toLocaleString()} files</Typography>
+              : <Typography variant="body2">Validated table totals will appear when verification finishes.</Typography>}
+            {!ready && status.counters && <Box>
+              <Typography variant="body2">
+                {status.counters.export_rows !== undefined && <>{status.counters.export_rows.toLocaleString()} rows exported. </>}
+                {status.counters.committed_files !== undefined && <>{status.counters.committed_files.toLocaleString()} files written. </>}
+                {status.counters.validation_rows !== undefined && <>{status.counters.validation_rows.toLocaleString()} source rows read for validation. </>}
+                {status.counters.source_read_bytes !== undefined && <>{(status.counters.source_read_bytes / 1024 ** 3).toLocaleString("en-US", { maximumSignificantDigits: 4 })} GiB read from the source.</>}
+              </Typography>
+              {status.current_table && <Typography variant="caption">Current table: {status.current_table}</Typography>}
+            </Box>}
+            {status.exclusions.length > 0 && <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>Excluded tables: {status.exclusions.join(", ")}</Typography>}
+            {Object.keys(status.tables).length > 0 && <Box><Typography component="h3" variant="subtitle1" gutterBottom>Migration results by table</Typography>
+              <TableContainer sx={{ maxHeight: 300 }}>
+                <Table size="small" aria-label="Migration results by table">
+                  <TableHead><TableRow><TableCell>Table</TableCell><TableCell align="right">Rows</TableCell><TableCell align="right">Files</TableCell></TableRow></TableHead>
+                  <TableBody>{Object.entries(status.tables).map(([name, table]) => <TableRow key={name}>
+                    <TableCell>{name}</TableCell><TableCell align="right">{table.rows.toLocaleString()}</TableCell><TableCell align="right">{table.files.toLocaleString()}</TableCell>
+                  </TableRow>)}</TableBody>
+                </Table>
+              </TableContainer>
+            </Box>}
+          </Stack>
+        </Box>}
       </Stack>
     </Container>
   );

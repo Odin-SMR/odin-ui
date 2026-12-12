@@ -1,42 +1,65 @@
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { Box, Button, Container, Link, Stack, Typography } from "@mui/material";
-import { Link as RouterLink } from "react-router-dom";
-import { JourneyCard } from "./JourneyCard";
-import { MissionReferences } from "./MissionReferences";
+import { Link as RouterLink, Navigate, useLocation } from "react-router-dom";
 
-export const Home = () => (
-  <Container maxWidth="lg" sx={{ py: { xs: 4, md: 7 } }}>
-    <Box component="section" aria-labelledby="mission-title" sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 7fr) minmax(0, 5fr)" }, gap: { xs: 3, md: 5 }, alignItems: "center", mb: { xs: 5, md: 7 } }}>
-      <Box>
-        <Typography variant="overline" color="primary">Odin-SMR · An atmospheric science archive</Typography>
-        <Typography id="mission-title" component="h1" variant="h3" sx={{ fontSize: { xs: "1.875rem", md: "2.5rem" }, lineHeight: 1.2, mt: 1.5, mb: 2 }}>A long view of Earth’s atmosphere</Typography>
-        <Typography sx={{ mb: 2 }}>From 2001 to 2026, Odin observed our atmosphere from orbit. Its Sub-Millimetre Radiometer (SMR) measured atmospheric emission to study ozone chemistry, water vapour and circulation in the stratosphere and mesosphere.</Typography>
-        <Typography color="text.secondary">Explore the measurements, inspect retrieved atmospheric profiles, or download data for your own research.</Typography>
-        <Stack direction={{ xs: "column", sm: "row" }} useFlexGap sx={{ gap: 1.5, flexWrap: "wrap", mt: 3 }}>
-          <Button variant="contained" component={RouterLink} to="/explore" endIcon={<ArrowForwardIcon />}>Explore observations</Button>
-          <Button variant="outlined" component={RouterLink} to="/data_access/quickstart">Start with Level 2</Button>
-        </Stack>
+const tracks = [
+  {
+    title: "Explore data", to: "/explore", description: "See where Odin observed and inspect a measurement on a plot.",
+    links: [["Atmospheric profiles", "/level2/calendar"], ["Measured spectra", "/level1/calendar"]],
+  },
+  {
+    title: "About the mission", to: "/mission", description: "Meet the spacecraft and instruments behind the observations.",
+    links: [["Platform and payload", "/instrument"], ["Documents and articles", "/mission#mission-library"]],
+  },
+  {
+    title: "Access data", to: "/data_access", description: "Download published files or use them in your own analysis.",
+    links: [["NetCDF files", "/data_access#netcdf"], ["Parquet files", "/data_access/files#parquet-archive"], ["LLM-assisted queries", "/data_access/odin-mcp"]],
+  },
+];
+
+export function Home() {
+  const { hash } = useLocation();
+  if (hash === "#science-title") return <Navigate replace to="/mission#articles" />;
+  if (hash === "#mission-title") return <Navigate replace to="/mission" />;
+  return (
+    <Container maxWidth="lg" sx={{ py: { xs: 3, md: 6 } }}>
+      <Box component="header" sx={{ display: "grid", gridTemplateColumns: { md: "1fr 1fr" }, alignItems: "center", gap: { xs: 3, md: 6 } }}>
+        <Box>
+          <Typography component="h1" sx={{ fontSize: { xs: "2.375rem", sm: "3.25rem", md: "3.75rem" }, letterSpacing: "-.045em", lineHeight: 1.05, fontWeight: 500, maxWidth: "15ch" }}>
+            Odin atmospheric archive
+          </Typography>
+          <Typography color="text.secondary" sx={{ my: { xs: 2, sm: 2.5 }, maxWidth: "46ch", fontSize: "1.0625rem" }}>
+            From 2001 to 2026, Odin’s Sub-Millimetre Radiometer recorded the faint
+            emission of gases in Earth’s atmosphere. Explore the observations or download the data.
+          </Typography>
+          <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", alignItems: "center", gap: 1.5 }}>
+            <Button component={RouterLink} to="/explore" variant="contained">Explore data</Button>
+          </Stack>
+        </Box>
+        <Box component="figure" sx={{ m: 0 }}>
+          <Box component="img" src="/images/odin665.jpg" width={665} height={318}
+            alt="Illustration of the Odin satellite aiming its telescope along the edge of Earth’s atmosphere"
+            sx={{ width: "100%", height: "auto", display: "block" }} />
+          <Typography component="figcaption" variant="caption" color="text.secondary" sx={{ mt: .75 }}>
+            Odin viewing Earth’s limb · mission illustration
+          </Typography>
+        </Box>
       </Box>
-      <Box component="figure" sx={{ m: 0, minWidth: 0 }}>
-        <Box component="img" src="/images/odin665.jpg" alt="Artist’s illustration of Odin pointing its telescope toward the atmospheric limb above Earth" sx={{ display: "block", width: "100%", aspectRatio: "1.6", objectFit: "cover", borderRadius: 2, bgcolor: "#071b27" }} />
-        <Typography component="figcaption" variant="caption" color="text.secondary" sx={{ mt: 1 }}>Odin observing the atmospheric limb · mission illustration</Typography>
+      <Box component="nav" aria-label="Archive directory" sx={{
+        mt: { xs: 3, md: 6 }, display: "grid", gridTemplateColumns: { sm: "repeat(3, minmax(0, 1fr))" }, gap: { xs: 2, md: 4 },
+      }}>
+        {tracks.map(({ title, to, description, links }) => <Box key={to} sx={{ borderTop: 1, borderColor: "divider", pt: 2 }}>
+          <Typography component="h2" variant="h5" sx={{ mb: 1 }}>
+            <Link component={RouterLink} to={to} color="text.primary" sx={{ display: "inline-flex", alignItems: "center", gap: 1 }}>
+              {title}<ArrowForwardIcon fontSize="small" />
+            </Link>
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ maxWidth: "39ch", mb: 1.5 }}>{description}</Typography>
+          <Stack sx={{ alignItems: "flex-start" }} spacing={.75}>
+            {links.map(([label, path]) => <Link key={path} component={RouterLink} to={path} variant="body2" underline="always">{label}</Link>)}
+          </Stack>
+        </Box>)}
       </Box>
-    </Box>
-    <Box sx={{ borderLeft: 3, borderColor: "primary.main", pl: 2.5, mb: 5, maxWidth: "85ch" }}>
-      <Typography variant="body2" color="text.secondary">Satellite operations have ended. The observations remain available for research, and archive reprocessing continues. <Link href="https://en.rymdstyrelsen.se/upptack-rymden/bloggen/2026/08/svenskledda-satelliten-odin-har-avslutat-sitt-uppdrag-efter-25-ar-i-rymden/">Read the mission conclusion</Link>.</Typography>
-    </Box>
-    <Box component="section" aria-label="Find your way" sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(3, minmax(0, 1fr))" }, gap: 2.5, mb: { xs: 5, md: 7 } }}>
-      <JourneyCard eyebrow="01 · The instrument" title="How Odin measured" to="/instrument" action="Meet the instrument">Meet the satellite and SMR. Follow atmospheric emission from the telescope to a scientific profile.</JourneyCard>
-      <JourneyCard eyebrow="02 · Use the data" title="Start a small analysis" to="/data_access" action="Find your starting point">Learn the Level 2 format, select Parquet files and try Python and DuckDB examples.</JourneyCard>
-      <JourneyCard eyebrow="03 · Explore" title="Look through the record" to="/explore" action="Browse the observations">Move from a calendar to a map, then inspect a spectrum or atmospheric profile.</JourneyCard>
-    </Box>
-    <Box component="section" aria-labelledby="science-title" sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "minmax(0, 1fr) minmax(0, 2fr)" }, gap: { xs: 3, md: 6 }, pt: 4, borderTop: 1, borderColor: "divider" }}>
-      <Box>
-        <Typography id="science-title" component="h2" variant="h4" gutterBottom>Science behind the record</Typography>
-        <Typography color="text.secondary" sx={{ mb: 2 }}>Odin was a Sweden-led collaboration with Canada, Finland and France, serving both astronomy and atmospheric research. These published articles introduce the mission and assess selected retrieved products.</Typography>
-        <Link component={RouterLink} to="/instrument#references">Instrument papers and further reading →</Link>
-      </Box>
-      <MissionReferences />
-    </Box>
-  </Container>
-);
+    </Container>
+  );
+}

@@ -91,5 +91,5 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KiB", "MiB", "GiB", "TiB", "PiB"];
   const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length);
-  return `${(bytes / 1024 ** exponent).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${units[exponent - 1]}`;
+  return `${(bytes / 1024 ** exponent).toLocaleString("en-US", { maximumSignificantDigits: 4 })} ${units[exponent - 1]}`;
 }

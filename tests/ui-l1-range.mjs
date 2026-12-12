@@ -29,7 +29,7 @@ const data = {
   ],
 };
 const receipt = { fixtureOnly: true, origin, cases: [], screenshots: [], errors: [], blocked: [], sourceSha256: {} };
-const sourcePaths = ["tests/ui-l1-range.mjs", "src/components/plots/PilotSpectrum.tsx", "src/components/plots/scientificValues.ts", "src/components/plots/L1b.tsx", "src/components/InspectMenu.tsx"];
+const sourcePaths = ["tests/ui-l1-range.mjs", "src/components/plots/PilotSpectrum.tsx", "src/components/plots/scientificValues.ts", "src/components/plots/spectrumFrequency.ts", "src/components/plots/displayNumbers.ts", "src/components/plots/L1b.tsx", "src/components/InspectMenu.tsx"];
 for (const path of sourcePaths) receipt.sourceSha256[path] = createHash("sha256").update(await readFile(new URL(`../${path}`, import.meta.url))).digest("hex");
 const browser = await chromium.launch({ headless: true });
 receipt.browser = browser.version();
@@ -77,7 +77,7 @@ try {
       if (path === "/level1/calendar") {
         if (!touch) await page.getByRole("button", { name: "List view", exact: true }).click();
         await page.getByRole("button", { name: /11 Jan 2015.*FM 1/ }).click();
-        await page.getByRole("button", { name: "Select scan 1000, latitude 30°, longitude 190°", exact: true }).click();
+        await page.getByRole("button", { name: "Select scan 1000, latitude 30.00°, longitude 190.00°", exact: true }).click();
         if (touch) await page.getByRole("tab", { name: "spectrum", exact: true }).click();
       }
       const plot = page.locator('svg[aria-label="Brightness temperature spectrum"]');
@@ -116,7 +116,7 @@ try {
       assert.match(tooltipText, /Spectrum 4/);
       assert.match(tooltipText, /40 K/);
       assert.match(tooltipText, /Tangent altitude: Missing/);
-      assert.match(tooltipText, new RegExp(`${path === "/level1/calendar" ? 544300000000 : 544300000030} Hz`));
+      assert.ok(tooltipText.includes(`Frequency: 544.3 GHz (${path === "/level1/calendar" ? "0" : "3e-8"} GHz from 544.3 GHz)`));
       const tooltipBox = await tooltip.boundingBox();
       assert.ok(tooltipBox && tooltipBox.x >= 0 && tooltipBox.x + tooltipBox.width <= width + 1, "Tooltip stays inside viewport");
       if (path === "/level1/calendar" && width === 1440) await screenshot("all-spectra-hover");
@@ -135,24 +135,22 @@ try {
       await page.keyboard.press("Shift+ArrowLeft");
       assert.equal(await first.getAttribute("aria-valuenow"), "3");
       assert.equal(await last.getAttribute("aria-valuenow"), "3");
-      // Real touch and keyboard continue to open the exact-value inspector.
+      // Real touch and keyboard inspection uses the display precision.
       await plot.scrollIntoViewIfNeeded();
       if (touch) await plot.tap({ position: { x: 120, y: 160 } });
       else { await plot.focus(); await page.keyboard.press("ArrowRight"); await page.keyboard.press("Enter"); }
       await page.getByRole("dialog").waitFor();
-      assert.match(await page.getByRole("dialog").innerText(), /40000\.123456789 m/);
+      assert.match(await page.getByRole("dialog").innerText(), /Tangent altitude: 40 km/);
       await page.keyboard.press("Escape"); await page.getByRole("dialog").waitFor({ state: "hidden" });
       assert.equal(await plot.evaluate((element) => document.activeElement === element), true, "Inspector returns focus");
       await fit();
       if (path === "/level1/calendar" && width === 390) await screenshot("single-spectrum");
       // Downloads keep every spectrum despite selecting a single one.
-      const opener = page.getByRole("button", { name: path === "/level1/calendar" ? "Download" : "Scan details & downloads", exact: true });
-      await opener.click();
       const downloadButton = page.getByRole("button", { name: path === "/level1/calendar" ? "Download scan JSON" : "Download spectra JSON", exact: true });
       const [download] = await Promise.all([page.waitForEvent("download"), downloadButton.click()]);
       const exported = JSON.parse(await readFile(await download.path(), "utf8"));
       assert.deepEqual(exported.Data ?? exported, data, "Download retains complete source data");
-      await page.keyboard.press("Escape"); await page.getByRole("dialog").waitFor({ state: "hidden" });
+      assert.equal(await page.getByRole("dialog").count(), 0);
       // Leave the download trigger's focus/hover preview before using controls below it.
       await first.focus(); await page.mouse.move(1, 1);
       await page.waitForFunction(() => !document.querySelector('[role="tooltip"]'));
@@ -232,7 +230,7 @@ try {
       if (path === "/level1/calendar") {
         await first.focus(); await page.keyboard.press("End");
         if (touch) await page.getByRole("tab", { name: "map", exact: true }).click();
-        await page.getByRole("button", { name: "Select scan 1001, latitude -10°, longitude 10°", exact: true }).click();
+        await page.getByRole("button", { name: "Select scan 1001, latitude -10.00°, longitude 10.00°", exact: true }).click();
         if (touch) await page.getByRole("tab", { name: "spectrum", exact: true }).click();
         await plot.waitFor();
         assert.equal(await first.getAttribute("aria-valuenow"), "1", "New scan resets range");
@@ -240,7 +238,7 @@ try {
         assert.equal(await lines.count(), 5);
       }
       await fit();
-      receipt.cases.push({ width, theme, touch, path, checks: ["all spectra by default", "source-order range down to one", "nearest spectrum hover", "correct LO policy", "missing height", "bounded tooltip", "touch/keyboard exact inspection", "complete download", "show all reset", "mouse/touch dragging both thumbs", "grab range without jumping", "drag range with fixed width", "range clamps at both ends", "release/cancel clears drag", "thumb resizing after range drag", "Shift+arrow on either thumb preserves selection width", "full/single selection keyboard movement", "single-spectrum grip dragging", "full-range dragging stays unchanged", "200% text fits", ...(path === "/level1/calendar" ? ["scan reset"] : [])] });
+      receipt.cases.push({ width, theme, touch, path, checks: ["all spectra by default", "source-order range down to one", "nearest spectrum hover", "correct LO policy", "missing height", "bounded tooltip", "touch/keyboard rounded measurements", "complete download", "show all reset", "mouse/touch dragging both thumbs", "grab range without jumping", "drag range with fixed width", "range clamps at both ends", "release/cancel clears drag", "thumb resizing after range drag", "Shift+arrow on either thumb preserves selection width", "full/single selection keyboard movement", "single-spectrum grip dragging", "full-range dragging stays unchanged", "200% text fits", ...(path === "/level1/calendar" ? ["scan reset"] : [])] });
     }
     await context.close();
   }

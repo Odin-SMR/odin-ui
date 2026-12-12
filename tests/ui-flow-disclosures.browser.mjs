@@ -15,26 +15,31 @@ try {
     await page.goto(origin+'/instrument');
     await page.getByRole('heading',{level:1}).waitFor();
     for(const id of ['platform-diagram-heading','instrument-detail-heading','calibration-detail-heading']) {
-      const button=page.locator('#'+id);
-      await button.focus(); await page.keyboard.press('Enter');
-      await page.waitForFunction(id=>document.getElementById(id)?.getAttribute('aria-expanded')==='true',id);
+      assert.ok(await page.locator('#'+id).isVisible());
     }
+    assert.equal(await page.locator('main details, main button[aria-expanded]').count(),0);
+    const settings = page.getByRole('navigation',{name:'Instrument sections'}).getByRole('link',{name:'Receiver settings'});
+    await settings.focus(); await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>document.activeElement?.id==='instrument-detail-heading');
     for(const width of [320,390,768,1440]) {
       await page.setViewportSize({width,height:1000});
       await page.evaluate(()=>document.documentElement.style.fontSize='200%');
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-      results.push({theme,width,textSize:200,expandedInstrument:true});
+      results.push({theme,width,textSize:200,visibleInstrument:true});
     }
     await page.evaluate(()=>document.documentElement.style.fontSize='100%');
     await page.setViewportSize({width:390,height:1000});
-    await page.screenshot({path:`${output}/${theme}-390-instrument-expanded.png`,fullPage:true});
-    const trigger=page.getByRole('button',{name:'Open navigation menu'});
-    await trigger.click(); await page.keyboard.press('Escape');
-    await page.getByRole('navigation',{name:'Mobile navigation'}).waitFor({state:'hidden'});
-    assert.ok(await trigger.evaluate(el=>el===document.activeElement));
-    results.push({theme,drawerEscapeRestoresFocus:true});
+    await page.screenshot({path:`${output}/${theme}-390-instrument.png`,fullPage:true});
+    const nav=page.getByRole('navigation',{name:'Main navigation'});
+    const mission=nav.getByRole('link',{name:'About the mission'});
+    assert.equal(await mission.getAttribute('aria-current'),'location');
+    await mission.focus(); await page.keyboard.press('Enter');
+    await page.getByRole('heading',{name:'About the mission',level:1}).waitFor();
+    assert.equal(await mission.getAttribute('aria-current'),'page');
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'main-content');
+    results.push({theme,keyboardSectionNavigation:true});
     await context.close();
   }
 } finally {await browser.close();}
 await writeFile(`${output}/disclosures.json`,JSON.stringify(results,null,2));
-console.log(`Passed ${results.length} expanded-diagram and keyboard checks`);
+console.log(`Passed ${results.length} visible-diagram and keyboard checks`);

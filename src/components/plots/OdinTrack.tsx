@@ -1,3 +1,4 @@
+import { formatCoordinate } from "./displayNumbers";
 import { Box, Button, LinearProgress, Stack, Typography, useTheme } from "@mui/material";
 import { TooltipWithBounds } from "@visx/tooltip";
 import { InspectMenu } from "../InspectMenu";
@@ -40,7 +41,12 @@ export function OdinTrack({ data: series, scanid, selectedScanid, loading }: Tra
   const selected = valid.find((v) => v.scanid === scanid);
   const inspected = valid.find((v) => v.scanid === hovered) ?? selected;
   const reset = () => { setZoom(1); setPan([0, 0]); setPanMode(false); };
-  const changeZoom = (next: number) => { const bounded = Math.max(1, Math.min(8, next)); setPan([pan[0] * bounded / zoom, pan[1] * bounded / zoom]); setZoom(bounded); };
+  const changeZoom = (next: number) => {
+    const bounded = Math.max(1, Math.min(8, next));
+    setPan(bounded === 1 ? [0, 0] : [pan[0] * bounded / zoom, pan[1] * bounded / zoom]);
+    setZoom(bounded);
+    if (bounded === 1) setPanMode(false);
+  };
   const zoomToSelected = () => { const point = selected && base?.([normalizeLongitude(selected.lon), selected.lat]); if (point) { setZoom(4); setPan([(width / 2 - point[0]) * 4, (height / 2 - point[1]) * 4]); } };
 
   return <Stack spacing={1} sx={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative" }} aria-busy={loading}>
@@ -48,11 +54,8 @@ export function OdinTrack({ data: series, scanid, selectedScanid, loading }: Tra
       <Button size="small" onClick={() => changeZoom(zoom * 2)} disabled={zoom >= 8}>Zoom +</Button>
       <Button size="small" onClick={() => changeZoom(zoom / 2)} disabled={zoom <= 1}>Zoom −</Button>
       <Button size="small" onClick={reset}>Reset</Button>
-      <InspectMenu label="Map tools" description="Pan the map or focus the selected scan">{(close) => <Stack spacing={1}>
-        <Button aria-pressed={panMode} onClick={() => { setPanMode(!panMode); close(); }} disabled={zoom === 1}>{panMode ? "Stop panning" : "Pan map"}</Button>
-        <Button onClick={() => { zoomToSelected(); close(); }} disabled={!selected}>Focus scan</Button>
-        <Typography variant="body2">Zoom first to pan. Drag in Pan mode or use the direction buttons. Reset returns to the whole globe. Escape ends panning.</Typography>
-      </Stack>}</InspectMenu>
+      <Button size="small" aria-pressed={panMode} onClick={() => setPanMode(!panMode)} disabled={zoom === 1}>{panMode ? "Stop panning" : "Pan map"}</Button>
+      <Button size="small" onClick={zoomToSelected} disabled={!selected}>Focus scan</Button>
     </Stack>
     {panMode && <Stack direction="row" sx={{ flexWrap: "wrap", gap: 0.5 }}>
       <Button size="small" aria-label="Pan map west" onClick={() => setPan([pan[0] + width / 5, pan[1]])}>West</Button>
@@ -73,10 +76,10 @@ export function OdinTrack({ data: series, scanid, selectedScanid, loading }: Tra
           {world.features.map((feature, i) => <path key={i} d={path(feature) ?? ""} stroke={theme.palette.mode === "light" ? "#a3b2bd" : "#647c8a"} strokeWidth={0.5} fill={theme.palette.mode === "light" ? "#e2e9ed" : "#263b47"} />)}
           {!loading && valid.map((v, i) => { const point = projection([normalizeLongitude(v.lon), v.lat]); if (!point || point[0] < 0 || point[0] > width || point[1] < 0 || point[1] > height) return null;
             return <g key={`${v.scanid}-${i}`}
-              tabIndex={0} role="button" aria-label={`Select scan ${v.scanid}, latitude ${v.lat}°, longitude ${v.lon}°`} aria-pressed={scanid === v.scanid}
+              tabIndex={0} role="button" aria-label={`Select scan ${v.scanid}, latitude ${formatCoordinate(v.lat)}°, longitude ${formatCoordinate(v.lon)}°`} aria-pressed={scanid === v.scanid}
               onMouseEnter={() => { setHovered(v.scanid); setTooltipPosition(point); }} onMouseLeave={() => setHovered(undefined)} onFocus={() => { setHovered(v.scanid); setTooltipPosition(point); }} onBlur={() => setHovered(undefined)}
               onClick={() => { if (!panMode) selectedScanid(v.scanid); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectedScanid(v.scanid); } }} style={{ cursor: "pointer" }}>
-              <title>Scan {v.scanid} · {v.lat}° latitude · {v.lon}° longitude</title>
+              <title>Scan {v.scanid} · {formatCoordinate(v.lat)}° latitude · {formatCoordinate(v.lon)}° longitude</title>
               <circle cx={point[0]} cy={point[1]} r={22} fill="transparent" />
               <circle cx={point[0]} cy={point[1]} r={scanid === v.scanid || hovered === v.scanid ? 6 : 4} fill={scanid === v.scanid ? theme.palette.primary.main : theme.palette.error.main} stroke={theme.palette.background.paper} strokeWidth={scanid === v.scanid ? 2 : 1} pointerEvents="none" />
             </g>;
@@ -84,16 +87,16 @@ export function OdinTrack({ data: series, scanid, selectedScanid, loading }: Tra
         </g>}
       </svg>
       {hovered !== undefined && inspected && <TooltipWithBounds left={tooltipPosition[0]} top={tooltipPosition[1]} style={{ background: theme.palette.background.paper, color: theme.palette.text.primary, border: `1px solid ${theme.palette.divider}`, padding: 8, fontSize: 12, maxWidth: 220, pointerEvents: "none" }}>
-        Scan {inspected.scanid}<br />{inspected.lat}° latitude · {inspected.lon}° longitude
+        Scan {inspected.scanid}<br />{formatCoordinate(inspected.lat)}° latitude · {formatCoordinate(inspected.lon)}° longitude
       </TooltipWithBounds>}
       {!loading && !valid.length && <Box sx={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", p: 2, pointerEvents: "none" }}><Typography variant="body2" align="center" sx={{ bgcolor: "background.paper", p: 1 }}>{series === undefined ? "Choose a day and frequency mode to see scan locations." : "No valid scan start coordinates are available."}</Typography></Box>}
     </Box>
-    <Typography variant="caption">Natural Earth 1 · scan START positions · zoom {zoom}×</Typography>
+    <Typography variant="caption">Natural Earth 1 · scan start positions · zoom {zoom}×</Typography>
     {omitted > 0 && <Typography variant="caption">{omitted} scans with missing or invalid coordinates are omitted.</Typography>}
     <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 0.5 }}>
-      <Typography variant="caption" aria-live="polite" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{selected ? `Scan ${selected.scanid} · ${Math.abs(selected.lat).toFixed(3)}° ${selected.lat < 0 ? "S" : "N"} · ${Math.abs(normalizeLongitude(selected.lon)).toFixed(3)}° ${normalizeLongitude(selected.lon) < 0 ? "W" : "E"}` : "Select a point. Exact values are also in the scan list."}</Typography>
+      <Typography variant="caption" aria-live="polite" sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{selected ? `Scan ${selected.scanid} · ${formatCoordinate(Math.abs(selected.lat))}° ${selected.lat < 0 ? "S" : "N"} · ${formatCoordinate(Math.abs(normalizeLongitude(selected.lon)))}° ${normalizeLongitude(selected.lon) < 0 ? "W" : "E"}` : "Select a point to see its scan coordinates."}</Typography>
       <InspectMenu label="Inspect scan" disabled={!selected} title={selected ? `Scan ${selected.scanid}` : "Inspect scan"}>
-        {selected && <Stack spacing={1}><Typography variant="body2">Start latitude: {selected.lat}°<br />Start longitude (raw): {selected.lon}°<br />Displayed longitude: {normalizeLongitude(selected.lon)}°</Typography>
+        {selected && <Stack spacing={1}><Typography variant="body2">Start latitude: {formatCoordinate(selected.lat)}°<br />Start longitude (raw): {formatCoordinate(selected.lon)}°<br />Displayed longitude: {formatCoordinate(normalizeLongitude(selected.lon))}°</Typography>
           <Typography variant="body2">Natural Earth 1 projection. Points show scan start locations, not connected orbit tracks. Geographic bounds: latitude ±90°; longitude ±180°.</Typography>
         </Stack>}
       </InspectMenu>

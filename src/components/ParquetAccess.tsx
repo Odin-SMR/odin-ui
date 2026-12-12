@@ -197,8 +197,8 @@ export function ParquetAccess() {
                 <Button variant="outlined" startIcon={<DownloadIcon />} onClick={() => save("urls")}>Download file URLs</Button>
               </Stack>
               <Typography role="status" variant="body2" color="text.secondary" sx={{ mb: 2 }}>{downloadStatus}</Typography>
-              <Box component="details" sx={{ mb: 3, "& summary": { cursor: "pointer", py: 1 }, overflowWrap: "anywhere" }}>
-                <Typography component="summary" variant="body2">Inspect selected files and checksums</Typography>
+              <Box component="section" aria-labelledby="selected-sample-files" sx={{ mb: 3, overflowWrap: "anywhere" }}>
+                <Typography component="h3" id="selected-sample-files" variant="h6">Selected files and checksums</Typography>
                 <Box component="ul" sx={{ pl: 2.5 }}>
                   {files.slice(0, 20).map((file) => <Box component="li" key={file.url} sx={{ mb: 1.5 }}>
                     <Link href={file.url}>{file.url}</Link>

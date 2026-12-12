@@ -1,5 +1,4 @@
-import DownloadIcon from "@mui/icons-material/Download";
-import { Box, Button, Container, Link, Stack, Typography } from "@mui/material";
+import { Box, Container, Link, Stack, Typography } from "@mui/material";
 import ReactMarkdown from "react-markdown";
 import { Link as RouterLink } from "react-router-dom";
 import remarkGfm from "remark-gfm";
@@ -12,6 +11,8 @@ const documents = {
   schema: { source: schema, filename: "schema-guide.md", path: "/data_access/parquet-schema" },
 };
 const asset = (filename: string) => `${import.meta.env.BASE_URL}parquet/${filename}`;
+
+const sectionId = (title: string) => title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, "");
 
 function documentHref(href: string): { href: string; internal?: boolean } {
   if (href === "https://odin-smr.org/data_access#parquet-access") return { href: "/data_access#parquet-access" };
@@ -27,19 +28,21 @@ export default function ParquetDocumentation({ page }: { page: keyof typeof docu
   const document = documents[page];
   const [firstLine, ...lines] = document.source.trim().split("\n");
   const title = firstLine.replace(/^#\s+/, "");
+  const sections = lines.filter(line => line.startsWith("## ")).map(line => line.slice(3).trim());
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
       <Link href="/data_access#parquet-access" sx={{ display: "inline-block", mb: 2 }}>← Back to Parquet data access</Link>
-      <PageIntro eyebrow="Parquet documentation" title={title} />
+      <PageIntro title={title} />
       <Box component="nav" aria-label="Parquet documentation" sx={{ display: "flex", flexWrap: "wrap", gap: 2.5, mb: 3 }}>
         <Link component={RouterLink} to={documents.guide.path} aria-current={page === "guide" ? "page" : undefined}>Analysis guide</Link>
         <Link component={RouterLink} to={documents.schema.path} aria-current={page === "schema" ? "page" : undefined}>Schemas and scientific contracts</Link>
       </Box>
-      <Stack direction={{ xs: "column", sm: "row" }} useFlexGap sx={{ flexWrap: "wrap", gap: 1.5, mb: 4 }}>
-        <Button variant="outlined" href={asset(document.filename)} download startIcon={<DownloadIcon />}>Download this guide as Markdown</Button>
-        <Button variant="outlined" href={asset("first-profile.ipynb")} download startIcon={<DownloadIcon />}>Download first-profile notebook</Button>
-        <Button variant="outlined" href={asset("requirements.txt")} download>Download Python requirements</Button>
-      </Stack>
+      <Box component="nav" aria-label="On this page" sx={{ borderBlock: 1, borderColor: "divider", py: 2, mb: 3 }}>
+        <Typography sx={{ mb: 1, fontWeight: 600 }}>On this page</Typography>
+        <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", columnGap: 2.5, rowGap: 1 }}>
+          {sections.map(section => <Link key={section} href={`#${sectionId(section)}`}>{section}</Link>)}
+        </Stack>
+      </Box>
       <Box component="article" aria-label={title} sx={{
         maxWidth: "84ch", minWidth: 0, lineHeight: 1.75, overflowWrap: "anywhere",
         "& h2": { mt: 4, mb: 1.5 }, "& h3": { mt: 3, mb: 1 },
@@ -53,7 +56,7 @@ export default function ParquetDocumentation({ page }: { page: keyof typeof docu
       }}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={{
           h1: ({ children }) => <Typography component="h2" variant="h5">{children}</Typography>,
-          h2: ({ children }) => <Typography component="h2" variant="h5">{children}</Typography>,
+          h2: ({ children, node }) => <Typography component="h2" id={sectionId(lines[(node?.position?.start.line ?? 1) - 1].slice(3).trim())} variant="h5">{children}</Typography>,
           h3: ({ children }) => <Typography component="h3" variant="h6">{children}</Typography>,
           a: ({ href, children }) => {
             const target = documentHref(href ?? "");
@@ -63,6 +66,11 @@ export default function ParquetDocumentation({ page }: { page: keyof typeof docu
           pre: ({ children }) => <Box component="pre" tabIndex={0} aria-label="Example code">{children}</Box>,
         }}>{lines.join("\n")}</ReactMarkdown>
       </Box>
+      <Stack direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 2, mt: 3, pt: 2, borderTop: 1, borderColor: "divider" }}>
+        <Link href={asset(document.filename)} download>Download this guide as Markdown</Link>
+        <Link href={asset("first-profile.ipynb")} download>First profile notebook</Link>
+        <Link href={asset("requirements.txt")} download>Python requirements</Link>
+      </Stack>
     </Container>
   );
 }

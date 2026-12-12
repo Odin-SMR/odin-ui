@@ -128,14 +128,14 @@ describe("pilot spectra", () => {
     expect(container.querySelector('[data-spectrum-line="true"]')?.getAttribute("data-spectrum-index")).toBe("1");
     expect(container.textContent).toContain("Showing 1 of 3 spectra · spectrum 2");
     expect(container.textContent).toContain("height missing");
-    expect(container.textContent).toContain("Frequency range: 200–201 Hz");
+    expect(container.textContent).toContain("Frequency range: 2e-7–2.01e-7 GHz");
     click("Show all");
     expect(container.querySelectorAll('[data-spectrum-line="true"]')).toHaveLength(3);
-    expect(container.textContent).toContain("Frequency range: 100–301 Hz");
+    expect(container.textContent).toContain("Frequency range: 1e-7–3.01e-7 GHz");
     expect(JSON.stringify(data)).toBe(original);
   });
 
-  it("selects the nearest displayed trace in both dimensions and shows exact height and values only in a hover tooltip", () => {
+  it("selects the nearest displayed trace in both dimensions and shows rounded height and measurements only in a hover tooltip", () => {
     render({ Spectrum: [[10, 20, 30], [40, 50.123456789, 60]], Altitude: [20000, 35000], Quality: [0, 4],
       Frequency: { IFreqGrid: [0, 1, 2], LOFreq: [100], SubBandIndex: [[1], [3]] } });
     const svg = container.querySelector<SVGSVGElement>('svg[role="img"]')!;
@@ -145,15 +145,15 @@ describe("pilot spectra", () => {
     move(50.123456789);
     const tooltip = container.querySelector('[role="tooltip"]')!;
     expect(tooltip.textContent).toContain("Spectrum 2 · Channel 2");
-    expect(tooltip.textContent).toContain("Tangent altitude: 35000 m (35 km)");
-    expect(tooltip.textContent).toContain("Brightness temperature: 50.123456789 K");
-    expect(tooltip.textContent).toContain("Frequency: 101 Hz");
+    expect(tooltip.textContent).toContain("Tangent altitude: 35 km");
+    expect(tooltip.textContent).toContain("Brightness temperature: 50.12 K");
+    expect(tooltip.textContent).toContain("Frequency: 1.01e-7 GHz");
     expect(tooltip.textContent).toContain("Quality: 4 (raw)");
     move(20);
     expect(container.querySelector('[role="tooltip"]')?.textContent).toContain("Spectrum 1 · Channel 2");
     act(() => { svg.dispatchEvent(new MouseEvent("pointerout", { bubbles: true })); });
     expect(container.querySelector('[role="tooltip"]')).toBeNull();
-    expect(container.textContent).not.toContain("Tangent altitude: 35000 m");
+    expect(container.textContent).not.toContain("Tangent altitude: 35 km");
   });
 
   it("clears excluded inspection and resets the range on a new scan, retaining active-spectrum keyboard inspection", () => {
@@ -164,7 +164,7 @@ describe("pilot spectra", () => {
     act(() => { container.querySelector('svg[role="img"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     expect(container.querySelector('[role="tooltip"]')?.textContent).toContain("Spectrum 3 · Channel 2");
     act(() => { container.querySelector('svg[role="img"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    expect(document.body.textContent).toContain("Frequency: 301 Hz");
+    expect(document.body.textContent).toContain("Frequency: 3.01e-7 GHz");
     click("Close Inspect channel");
     setThumb("Last spectrum", 1);
     expect(container.querySelector('[role="tooltip"]')).toBeNull();
@@ -184,7 +184,7 @@ describe("pilot spectra", () => {
     expect(container.querySelector('[role="tooltip"]')?.textContent).toContain("Tangent altitude: Missing");
   });
 
-  it("uses compact height labels while preserving exact fractional metres in inspection", () => {
+  it("uses four significant digits for kilometres throughout", () => {
     const data: PilotL1b = { Spectrum: [[1, 2], [3, 4]], Altitude: [Number("16413.123456789123"), Number("70533.987654321012")],
       Frequency: { IFreqGrid: [0, 1], LOFreq: [100] } };
     const original = JSON.stringify(data);
@@ -193,8 +193,25 @@ describe("pilot spectra", () => {
     expect(container.querySelector('input[aria-label="Last spectrum"]')?.getAttribute("aria-valuetext")).toBe("Spectrum 2, 70.53 km");
     selectSpectrum(1);
     act(() => { container.querySelector('svg[role="img"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(container.querySelector('[role="tooltip"]')?.textContent).toContain(`Tangent altitude: ${data.Altitude![1]} m (70.53 km)`);
+    expect(container.querySelector('[role="tooltip"]')?.textContent).toContain("Tangent altitude: 70.53 km");
     expect(JSON.stringify(data)).toBe(original);
+  });
+
+  it("rounds table measurements while preserving long scan IDs, versions and quality flags", () => {
+    render({ Spectrum: [[15.67891, 23.45678]], Altitude: [12345.6789], SunZD: [88.765432],
+      ScanID: [123456789], Version: [234567], Quality: [123456], Frequency: { IFreqGrid: [0, 1], LOFreq: [100] } });
+    click("Table");
+    const table = container.querySelector("table")!;
+    expect(table.textContent).toContain("15.68");
+    expect(table.textContent).toContain("23.46");
+    expect(table.textContent).not.toContain("23.45678");
+    click("Spectrum details");
+    const metadata = document.querySelector('[role="dialog"]')!.textContent;
+    expect(metadata).toContain("Tangent altitude: 12.35 km");
+    expect(metadata).toContain("Solar zenith angle: 88.77°");
+    expect(metadata).toContain("Scan: 123456789");
+    expect(metadata).toContain("Version: 234567");
+    expect(metadata).toContain("Quality: 123456 (raw)");
   });
 
   it("breaks the line at missing values and preserves quality", () => {
@@ -209,7 +226,7 @@ describe("pilot spectra", () => {
     expect(container.querySelectorAll("circle")).toHaveLength(2);
     click("Spectrum details");
     expect(document.body.textContent).toContain("Quality: 0");
-    expect(document.body.textContent).toContain("30000 m");
+    expect(document.body.textContent).toContain("30 km");
   });
 
   it("keeps missing frequency coordinates missing", () => {
@@ -261,8 +278,7 @@ describe("pilot spectra", () => {
     setThumb("Last spectrum", 2);
     setThumb("First spectrum", 2);
     expect(container.textContent).not.toContain("no finite frequency and brightness pairs");
-    expect(container.querySelector('svg[role="img"]')?.textContent).toContain("200");
-    expect(container.querySelector('svg[role="img"]')?.textContent).not.toContain("100");
+    expect(container.querySelector('svg[role="img"] circle title')?.textContent).toBe("Channel 1: 2e-7 GHz, 4 K");
   });
 
   it("measures a newly revealed plot after an invalid spectrum so 12px labels retain their CSS size", () => {
@@ -285,11 +301,11 @@ describe("pilot spectra", () => {
     expect(container.querySelector('svg[role="img"]')?.getAttribute("viewBox")).toBe("0 0 350 382");
   });
 
-  it("allows hiding and reopening the exact channel table when all frequency/brightness pairs are invalid", () => {
+  it("allows hiding and reopening the channel table when all frequency/brightness pairs are invalid", () => {
     render({ Spectrum: [[null, 4]], Frequency: { IFreqGrid: [0, null], LOFreq: [100] } });
-    const table = () => container.querySelector('table[aria-label="Exact spectrum channel values"]');
+    const table = () => container.querySelector('table[aria-label="Spectrum channel values"]');
     expect(table()).not.toBeNull();
-    expect(table()?.textContent).toContain("100Missing");
+    expect(table()?.textContent).toContain("1e-7Missing");
     expect(table()?.textContent).toContain("Missing4");
     act(() => { Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Hide table")?.click(); });
     expect(table()).toBeNull();
@@ -303,8 +319,7 @@ describe("pilot spectra", () => {
       Spectrum: [[2, 3], [4, 5]], Frequency: { IFreqGrid: [0, 1], LOFreq: [100, 200] },
     }} />));
     setThumb("First spectrum", 2);
-    expect(container.querySelector('svg[role="img"]')?.textContent).toContain("100");
-    expect(container.querySelector('svg[role="img"]')?.textContent).not.toContain("200");
+    expect(container.querySelector('svg[role="img"] circle title')?.textContent).toBe("Channel 1: 1e-7 GHz, 4 K");
   });
 
   it("pins actual channel values with the keyboard and keeps the pin across frequency zoom", () => {
@@ -315,18 +330,18 @@ describe("pilot spectra", () => {
     act(() => { svg.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     act(() => { svg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(document.body.textContent).toContain("Pinned channel");
-    expect(document.body.textContent).toContain("Frequency: 101 Hz");
-    expect(document.body.textContent).toContain("Brightness temperature: 3.123456789 K");
+    expect(document.body.textContent).toContain("Frequency: 1.01e-7 GHz");
+    expect(document.body.textContent).toContain("Brightness temperature: 3.123 K");
     expect(document.body.textContent).toContain("Scan: 0 · FM: 0");
     click("Close Inspect channel");
-    expect(container.textContent).not.toContain("Channel 2 · 101 Hz · 3.123456789 K");
+    expect(container.textContent).not.toContain("Channel 2 · 1.01e-7 GHz · 3.123456789 K");
     act(() => { Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Zoom +")?.click(); });
-    expect(container.textContent).toContain("Frequency range: 100.5–101.5 Hz");
+    expect(container.textContent).toContain("Frequency range: 1.005e-7–1.015e-7 GHz");
     click("Inspect channel");
-    expect(document.body.textContent).toContain("Brightness temperature: 3.123456789 K");
+    expect(document.body.textContent).toContain("Brightness temperature: 3.123 K");
     click("Close Inspect channel");
     act(() => { Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Reset")?.click(); });
-    expect(container.textContent).toContain("Frequency range: 100–102 Hz");
+    expect(container.textContent).toContain("Frequency range: 1e-7–1.02e-7 GHz");
   });
 
   it.each([320, 390])("keeps frequency ticks distinct in MHz and 12Hz windows at %ipx without changing source values", (width) => {
@@ -349,13 +364,35 @@ describe("pilot spectra", () => {
     expect(JSON.stringify(source)).toBe(original);
     render({ Spectrum: [[1, 2, 3, 4, 5]], Frequency: { IFreqGrid: [-6, -3, 0, 3, 6], LOFreq: [544_300_000_000] } });
     assertReadableTicks();
-    expect(container.textContent).toContain("Frequency offset (Hz)");
-    expect(container.textContent).toContain("Reference frequency: 544299999994 Hz. Add each offset");
-    expect(container.textContent).toContain("Frequency range: 544299999994–544300000006 Hz");
+    expect(container.textContent).toContain("Frequency offset (GHz)");
+    expect(container.textContent).toContain("Reference frequency: 544.3 GHz.");
+    expect(container.textContent).toContain("Frequency offset range: -6e-9–6e-9 GHz");
     const svg = container.querySelector('svg[role="img"]')!;
     act(() => { svg.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
     act(() => { svg.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
-    expect(document.body.textContent).toContain("Frequency: 544299999997 Hz");
+    expect(document.body.textContent).toContain("Frequency: 544.3 GHz (-3e-9 GHz from 544.3 GHz)");
+  });
+
+  it("applies typed GHz limits to the native frequency scale", () => {
+    render({ Spectrum: [[1, 2, 3]], Frequency: { IFreqGrid: [-1e9, 0, 1e9], LOFreq: [544e9] } });
+    click("Axes & range");
+    const form = document.querySelector("form")!;
+    const bounds = form.querySelectorAll("input");
+    expect(bounds[0].placeholder).toBe("543");
+    expect(bounds[1].placeholder).toBe("545");
+    for (const [index, value] of ["544", "544.000000003"].entries()) {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(bounds[index], value);
+        bounds[index].dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    act(() => form.requestSubmit());
+    expect(container.textContent).toContain("Reference frequency: 544 GHz.");
+    expect(container.textContent).toContain("Frequency offset range: 0–3e-9 GHz");
+    const ticks = Array.from(container.querySelectorAll("[data-frequency-value]"),
+      tick => Number(tick.getAttribute("data-frequency-value")));
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+    expect(ticks.every(tick => tick >= 544e9 && tick <= 544e9 + 3)).toBe(true);
   });
 
   it("keeps range forms secondary and preserves invalid channels in touch/keyboard inspection", () => {
@@ -363,10 +400,10 @@ describe("pilot spectra", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(container.querySelector("form")).toBeNull();
     click("Inspect channel 1");
-    expect(document.body.textContent).toContain("Frequency: 100 Hz");
+    expect(document.body.textContent).toContain("Frequency: 1e-7 GHz");
     expect(document.body.textContent).toContain("Brightness temperature: Missing");
     click("Close Inspect channel");
-    expect(container.textContent).not.toContain("Channel 1 · 100 Hz · Missing");
+    expect(container.textContent).not.toContain("Channel 1 · 1e-7 GHz · Missing");
     click("Inspect channel");
     click("Clear pin");
     expect(document.body.textContent).not.toContain("Pinned channel");

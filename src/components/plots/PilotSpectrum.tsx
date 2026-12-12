@@ -23,14 +23,15 @@ import { LinePath } from "@visx/shape";
 import { memo, useId, useMemo, useRef, useState, type PointerEvent } from "react";
 import type { PilotL1b } from "../../odinApi/pilot";
 import { InspectMenu } from "../InspectMenu";
-import { bandMembership, displayDomain, exactValue, finite, frequencyAxis } from "./scientificValues";
+import { bandMembership, displayDomain, exactValue, finite, numericAxis } from "./scientificValues";
+import { formatFrequency, frequencyInput, HZ_PER_GHZ, parseFrequencyInput } from "./spectrumFrequency";
+import { formatAltitude, formatMeasurement } from "./displayNumbers";
 import { usePlotWidth } from "./usePlotWidth";
 
 type Props = { data: PilotL1b; frequencyReference?: "per-spectrum" | "first" };
 type Channel = { spectrum: number; channel: number };
 type Point = Channel & { x: number | null | undefined; y: number | null };
-// Compact navigation labels; inspection retains the exact stored metres.
-const heightLabel = (value: unknown) => finite(value) ? `${Number((value / 1000).toFixed(2))} km` : "height missing";
+const heightLabel = (value: unknown) => finite(value) ? formatAltitude(value) : "height missing";
 
 const SpectrumTrace = memo(function SpectrumTrace({ points, bands, spectrum, color, x, y }: {
   points: Point[]; bands: number[] | null; spectrum: number; color: string;
@@ -45,7 +46,7 @@ const SpectrumTrace = memo(function SpectrumTrace({ points, bands, spectrum, col
       if (!finite(point.x) || !finite(point.y)
         || (bands && bands[channel] === bands[channel - 1] && finite(previous?.x) && finite(previous?.y))
         || (bands && bands[channel] === bands[channel + 1] && finite(next?.x) && finite(next?.y))) return null;
-      return <circle key={channel} cx={x(point.x)} cy={y(point.y)} r={2} fill={color}><title>Channel {channel + 1}: {point.x} Hz, {point.y} K</title></circle>;
+      return <circle key={channel} cx={x(point.x)} cy={y(point.y)} r={2} fill={color}><title>Channel {channel + 1}: {formatFrequency(point.x, null, " GHz")}, {formatMeasurement(point.y, " K")}</title></circle>;
     })}
   </g>;
 });
@@ -126,7 +127,7 @@ function SpectrumExplorer({ data, frequencyReference }: Props) {
     if (next && (!finite(next[0]) || !finite(next[1]) || !finite(next[1] - next[0]) || next[0] >= next[1])) {
       setRangeError("Choose a finite, nonzero frequency range."); return false;
     }
-    setDomain(next); setBounds(next ? [String(next[0]), String(next[1])] : ["", ""]); setRangeError("");
+    setDomain(next); setBounds(next ? [frequencyInput(next[0]), frequencyInput(next[1])] : ["", ""]); setRangeError("");
     return true;
   };
   const zoom = (factor: number) => {
@@ -135,9 +136,10 @@ function SpectrumExplorer({ data, frequencyReference }: Props) {
     updateDomain([center - (xMax - xMin) * factor / 2, center + (xMax - xMin) * factor / 2]);
   };
   const tickCount = width < 500 ? 3 : 5;
-  const ticks = Array.from({ length: tickCount }, (_, value) => value / (tickCount - 1));
-  const tick = (value: number) => Math.abs(value) >= 1e6 ? value.toExponential(3) : Number(value.toPrecision(5)).toString();
-  const frequencyTicks = frequencyAxis(xMin, xMax, right - left);
+  const frequencyTicks = useMemo(() => numericAxis(x, tickCount, right - left, HZ_PER_GHZ), [x, tickCount, right, left]);
+  const brightnessTicks = useMemo(() => numericAxis(y, tickCount), [y, tickCount]);
+  const offsetText = (value: unknown, reference: number | null, unit = "") =>
+    formatMeasurement(finite(value) && reference !== null ? value - reference : value, unit);
   const inspected = inspectOpen ? pin ?? hover : hover ?? pin;
   const inspectedPoint = inspected === null ? null : series[inspected.spectrum]?.points[inspected.channel];
   const scan = data.ScanID?.length === 1 ? data.ScanID[0] : data.ScanID?.[index];
@@ -175,40 +177,45 @@ function SpectrumExplorer({ data, frequencyReference }: Props) {
   const color = (spectrumIndex: number) => spectra.length === 1 ? theme.palette.primary.main : `hsl(${(215 + spectrumIndex * 137.508) % 360} 65% ${theme.palette.mode === "dark" ? 66 : 38}%)`;
   const channelDetails = (point: Point) => <>
     <strong>Spectrum {point.spectrum + 1} · Channel {point.channel + 1}</strong><br />
-    Tangent altitude: {exactValue(data.Altitude?.[point.spectrum], " m")}{finite(data.Altitude?.[point.spectrum]) && ` (${heightLabel(data.Altitude?.[point.spectrum])})`}<br />
-    Frequency: {exactValue(point.x, " Hz")}<br />Brightness temperature: {exactValue(point.y, " K")}<br />
+    Tangent altitude: {formatAltitude(data.Altitude?.[point.spectrum])}<br />
+    Frequency: {formatFrequency(point.x, null, " GHz")}{finite(point.x) && frequencyTicks.reference !== null &&
+      <> ({formatFrequency(point.x, frequencyTicks.reference, " GHz")} from {frequencyTicks.referenceLabel} GHz)</>}<br />
+    Brightness temperature: {formatMeasurement(point.y, " K")}{finite(point.y) && brightnessTicks.reference !== null &&
+      <> ({offsetText(point.y, brightnessTicks.reference, " K")} from {brightnessTicks.referenceLabel} K)</>}<br />
     Quality: {exactValue(data.Quality?.[point.spectrum])} (raw)
   </>;
 
   const controls = <Stack key="plot-controls" direction="row" sx={{ gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-        <InspectMenu label="Inspect channel" buttonLabel="Inspect" title={pin !== null ? "Pinned channel" : "Inspect a channel"} description="Exact stored values; select a channel on the plot or by its number."
+        <InspectMenu label="Inspect channel" title={pin !== null ? "Pinned channel" : "Inspect a channel"} description="Select a channel on the plot or by its number."
           open={inspectOpen} anchorEl={inspectAnchor} onOpenChange={(open) => { if (open) setInspectAnchor(null); setInspectOpen(open); }}>
           <TextField inputRef={inputRef} label="Channel (1-based)" type="number" size="small" value={inspected === null ? "" : inspected.channel + 1} slotProps={{ htmlInput: { min: 1, max: spectrum.length, step: 1 } }} onChange={(event) => { if (!event.target.value) setPin(null); else pinChannel(Number(event.target.value) - 1, inputRef.current); }} fullWidth />
           {inspectedPoint ? <Typography component="div" variant="body2" sx={{ overflowWrap: "anywhere" }} aria-live="polite">
             {channelDetails(inspectedPoint)}<br />Spectrum index: {inspectedPoint.spectrum} · Channel index: {inspectedPoint.channel}<br />Scan: {exactValue(scan)} · FM: {exactValue(frequencyMode)}
-          </Typography> : <Typography variant="body2" color="text.secondary">Tap the plot or enter a channel number. Exact stored values remain available in the table and JSON.</Typography>}
+          </Typography> : <Typography variant="body2" color="text.secondary">Tap the plot or enter a channel number. The JSON download retains the stored precision.</Typography>}
           {inspectedPoint && finite(inspectedPoint.x) && (inspectedPoint.x < xMin || inspectedPoint.x > xMax) && <Typography variant="caption">This channel is outside the displayed frequency range. Reset to show it.</Typography>}
           {pin !== null && <Button onClick={() => { setPin(null); setHover(null); setTooltipPosition(null); }}>Clear pin</Button>}
         </InspectMenu>
+        <ToggleButtonGroup exclusive size="small" value={mode} aria-label="Spectrum interaction" onChange={(_, value) => { if (value) setMode(value); }}>
+          <ToggleButton value="inspect">Select channel</ToggleButton>
+          <ToggleButton value="zoom">Zoom</ToggleButton>
+          <ToggleButton value="pan">Pan</ToggleButton>
+        </ToggleButtonGroup>
         <Button variant="outlined" disabled={!valid.length} onClick={() => zoom(0.5)}>Zoom +</Button><Button variant="outlined" disabled={!valid.length} onClick={() => zoom(2)}>Zoom −</Button>
         <Button disabled={!valid.length} onClick={() => updateDomain(null)}>Reset</Button>
-        <InspectMenu label="Axes & range" title="Frequency axis and gestures" description="Frequency changes leave the brightness scale fixed and preserve every source value." disabled={!valid.length}>{(close) => <>
-          <ToggleButtonGroup exclusive size="small" value={mode} aria-label="Spectrum interaction" onChange={(_, value) => { if (value) { setMode(value); close(); } }}>
-            <ToggleButton value="inspect">Inspect</ToggleButton><ToggleButton value="zoom">Zoom</ToggleButton><ToggleButton value="pan">Pan</ToggleButton>
-          </ToggleButtonGroup>
-          <Typography variant="body2">Inspect: tap to pin; ←/→ previews channels, Enter pins. Zoom or Pan: drag horizontally. Escape returns to Inspect.</Typography>
+        <InspectMenu label="Axes & range" title="Frequency axis and range" description="Frequency changes leave the brightness scale fixed and preserve every source value." disabled={!valid.length}>{(close) => <>
+          <Typography variant="body2">Select a channel by tapping it, or use the arrow keys and press Enter. In Zoom or Pan mode, drag horizontally. Press Escape to return to channel selection.</Typography>
           <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
             <Button variant="outlined" onClick={() => updateDomain([xMin - (xMax - xMin) / 4, xMax - (xMax - xMin) / 4])} aria-label="Pan frequency range left">←</Button>
             <Button variant="outlined" onClick={() => updateDomain([xMin + (xMax - xMin) / 4, xMax + (xMax - xMin) / 4])} aria-label="Pan frequency range right">→</Button>
           </Stack>
           <Box component="form" onSubmit={(event) => {
             event.preventDefault();
-            const low = bounds[0].trim() ? Number(bounds[0]) : NaN, high = bounds[1].trim() ? Number(bounds[1]) : NaN;
+            const low = parseFrequencyInput(bounds[0]), high = parseFrequencyInput(bounds[1]);
             if (!finite(low) || !finite(high) || low >= high) setRangeError("Enter two finite frequencies with the minimum below the maximum."); else if (updateDomain([low, high])) close();
           }}>
             <Stack spacing={2}>
-              <TextField label="Minimum frequency (Hz)" size="small" value={bounds[0]} placeholder={String(xMin)} onChange={(event) => setBounds([event.target.value, bounds[1]])} fullWidth />
-              <TextField label="Maximum frequency (Hz)" size="small" value={bounds[1]} placeholder={String(xMax)} onChange={(event) => setBounds([bounds[0], event.target.value])} fullWidth />
+              <TextField label="Minimum frequency (GHz)" size="small" value={bounds[0]} placeholder={frequencyInput(xMin)} onChange={(event) => setBounds([event.target.value, bounds[1]])} fullWidth />
+              <TextField label="Maximum frequency (GHz)" size="small" value={bounds[1]} placeholder={frequencyInput(xMax)} onChange={(event) => setBounds([bounds[0], event.target.value])} fullWidth />
               <Button type="submit" variant="outlined">Apply range</Button>
             </Stack>
             {rangeError && <Typography role="alert" color="error" variant="body2">{rangeError}</Typography>}
@@ -276,7 +283,7 @@ function SpectrumExplorer({ data, frequencyReference }: Props) {
         {visible.map((_, relative) => { const value = selection[0] + relative; return <MenuItem key={value} value={value}>{value + 1} · {heightLabel(data.Altitude?.[value])}</MenuItem>; })}
       </TextField>
       <InspectMenu label="Spectrum details" title="Spectrum metadata" description="Stored metadata for the selected spectrum.">
-        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>Scan: {exactValue(scan)} · FM: {exactValue(frequencyMode)}<br />Spectrum index: {index}<br />Tangent altitude: {exactValue(data.Altitude?.[index], " m")}<br />Solar zenith angle: {exactValue(data.SunZD?.[index], "°")}<br />Quality: {exactValue(data.Quality?.[index])} (raw)<br />Version: {exactValue(data.Version?.[index])}<br />Backend: {typeof backend === "string" ? backend : exactValue(backend)}</Typography>
+        <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>Scan: {exactValue(scan)} · FM: {exactValue(frequencyMode)}<br />Spectrum index: {index}<br />Tangent altitude: {formatAltitude(data.Altitude?.[index])}<br />Solar zenith angle: {formatMeasurement(data.SunZD?.[index], "°")}<br />Quality: {exactValue(data.Quality?.[index])} (raw)<br />Version: {exactValue(data.Version?.[index])}<br />Backend: {typeof backend === "string" ? backend : exactValue(backend)}</Typography>
         <Typography variant="caption">Quality values are stored flags, without a pass/fail interpretation.</Typography>
       </InspectMenu>
     </Stack>
@@ -311,10 +318,10 @@ function SpectrumExplorer({ data, frequencyReference }: Props) {
             }
             if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pinChannel(inspected?.channel ?? 0, event.currentTarget, inspected?.spectrum ?? index); }
           }}>
-          <title>Brightness temperature in kelvin versus frequency in hertz; select a channel to inspect exact source values</title>
+          <title>Brightness temperature in kelvin versus frequency in gigahertz. Select a channel to inspect its measurements</title>
           <defs><clipPath id={clipId}><rect x={left} y={top} width={right - left} height={bottom - top} /></clipPath></defs>
-          {ticks.map((fraction) => <g key={fraction}>
-            <line x1={left} x2={right} y1={y(yMin + fraction * (yMax - yMin))} y2={y(yMin + fraction * (yMax - yMin))} stroke={theme.palette.divider} />
+          {brightnessTicks.ticks.map(({ value }) => <g key={value}>
+            <line x1={left} x2={right} y1={y(value)} y2={y(value)} stroke={theme.palette.divider} />
           </g>)}
           <g clipPath={`url(#${clipId})`}>
             {visible.map((entry, relative) => <SpectrumTrace key={selection[0] + relative} {...entry} spectrum={selection[0] + relative} color={color(selection[0] + relative)} x={x} y={y} />)}
@@ -323,27 +330,28 @@ function SpectrumExplorer({ data, frequencyReference }: Props) {
               <circle cx={x(inspectedPoint.x)} cy={y(inspectedPoint.y)} r={6} fill={theme.palette.background.paper} stroke={theme.palette.primary.main} strokeWidth={2} />
             </g>}
           </g>
-          <AxisLeft scale={y} left={left} tickValues={ticks.map((fraction) => yMin + fraction * (yMax - yMin))} tickFormat={(value) => tick(Number(value))} stroke={theme.palette.text.secondary} tickStroke={theme.palette.text.secondary} tickLabelProps={{ fill: theme.palette.text.primary, fontSize: 12, textAnchor: "end", dx: -4, dy: "0.35em" }} />
-          <AxisBottom scale={x} top={bottom} tickValues={frequencyTicks.ticks.map((entry) => entry.value)} tickFormat={(value) => frequencyTicks.ticks.find((entry) => entry.value === value)?.label} stroke={theme.palette.text.secondary} tickStroke={theme.palette.text.secondary}
-            tickLabelProps={(value) => ({ fontSize: 12, fill: theme.palette.text.primary, textAnchor: value === xMin ? "start" : value === xMax ? "end" : "middle" })}
+          <AxisLeft scale={brightnessTicks.scale} left={left} tickValues={brightnessTicks.ticks.map((entry) => entry.coordinate)} tickFormat={(value) => brightnessTicks.ticks.find((entry) => entry.coordinate === value)?.label} stroke={theme.palette.text.secondary} tickStroke={theme.palette.text.secondary} tickLabelProps={{ fill: theme.palette.text.primary, fontSize: 12, textAnchor: "end", dx: -4, dy: "0.35em" }} />
+          <AxisBottom scale={frequencyTicks.scale} top={bottom} tickValues={frequencyTicks.ticks.map((entry) => entry.coordinate)} tickFormat={(value) => frequencyTicks.ticks.find((entry) => entry.coordinate === value)?.label} stroke={theme.palette.text.secondary} tickStroke={theme.palette.text.secondary}
+            tickLabelProps={(value) => ({ fontSize: 12, fill: theme.palette.text.primary, textAnchor: frequencyTicks.ticks.find((entry) => entry.coordinate === value)?.anchor })}
             tickComponent={({ x: tickX, y: tickY, formattedValue, textAnchor, fill }) => <text x={tickX} y={tickY} dy={6} fontSize={12} fill={fill} textAnchor={textAnchor} data-frequency-tick="true" data-frequency-value={frequencyTicks.ticks.find((entry) => entry.label === formattedValue)?.value}>{formattedValue}</text>} />
-          <text x={(left + right) / 2} y={374} textAnchor="middle" fontSize={12} fill="currentColor">{frequencyTicks.reference === null ? "Frequency (Hz)" : "Frequency offset (Hz)"}</text><text transform="translate(14 172) rotate(-90)" textAnchor="middle" fontSize={12} fill="currentColor">Brightness temperature (K)</text>
+          <text x={(left + right) / 2} y={374} textAnchor="middle" fontSize={12} fill="currentColor">{frequencyTicks.reference === null ? "Frequency (GHz)" : "Frequency offset (GHz)"}</text><text transform="translate(14 172) rotate(-90)" textAnchor="middle" fontSize={12} fill="currentColor">{brightnessTicks.reference === null ? "Brightness temperature (K)" : "Brightness temperature offset (K)"}</text>
         </svg>
         {hover && tooltipPosition && inspectedPoint && !inspectOpen && <Box role="tooltip" sx={{ position: "absolute", pointerEvents: "none", zIndex: 1, width: 280, maxWidth: "calc(100% - 16px)", boxSizing: "border-box", p: 1.25, border: 1, borderColor: "divider", borderRadius: 1, boxShadow: 3, bgcolor: "background.paper", color: "text.primary", fontSize: 12, overflowWrap: "anywhere",
           left: Math.max(8, Math.min(width - Math.min(280, width - 16) - 8, tooltipPosition[0] > width / 2 ? tooltipPosition[0] - 292 : tooltipPosition[0] + 12)), top: Math.max(8, Math.min(190, tooltipPosition[1] + 12)) }}>
           {channelDetails(inspectedPoint)}
         </Box>}
       </Box>
-      {frequencyTicks.reference !== null && <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>Reference frequency: {String(frequencyTicks.reference)} Hz. Add each offset to this reference for the absolute frequency.</Typography>}
-      <Typography variant="caption" role="status">Frequency range: {String(xMin)}–{String(xMax)} Hz</Typography>
+      {frequencyTicks.reference !== null && <Typography variant="caption" sx={{ overflowWrap: "anywhere" }}>Reference frequency: {frequencyTicks.referenceLabel} GHz.</Typography>}
+      {brightnessTicks.reference !== null && <Typography variant="caption">Reference brightness temperature: {brightnessTicks.referenceLabel} K.</Typography>}
+      <Typography variant="caption" role="status">{frequencyTicks.reference === null ? "Frequency range" : "Frequency offset range"}: {formatFrequency(xMin, frequencyTicks.reference)}–{formatFrequency(xMax, frequencyTicks.reference)} GHz</Typography>
       </>}
     {phone && controls}
     <Typography variant="caption">{valid.length} of {channelCount} channels plotted. {allBands ? "Subbands are drawn separately. Missing or non-finite values appear as gaps." : "Channels are not connected without valid subband boundaries."}</Typography>
     <Button sx={{ alignSelf: "flex-start" }} aria-expanded={tableOpen} onClick={() => setTable(!tableOpen)}>{tableOpen ? "Hide table" : "Table"}</Button>
-    {tableOpen && <Box><Typography variant="body2">Spectrum {index + 1} · Tangent altitude: {exactValue(data.Altitude?.[index], " m")}</Typography><TableContainer tabIndex={0} role="region" aria-label="Spectrum channel data" sx={{ maxHeight: 360 }}>
-      <Table stickyHeader sx={{ minWidth: 520, "& th": { whiteSpace: "nowrap" } }} size="small" aria-label="Exact spectrum channel values"><TableHead><TableRow><TableCell>Channel</TableCell><TableCell>Frequency (Hz)</TableCell><TableCell>Brightness temperature (K)</TableCell></TableRow></TableHead>
+    {tableOpen && <Box><Typography variant="body2">Spectrum {index + 1} · Tangent altitude: {formatAltitude(data.Altitude?.[index])}</Typography><TableContainer tabIndex={0} role="region" aria-label="Spectrum channel data" sx={{ maxHeight: 360 }}>
+      <Table stickyHeader sx={{ minWidth: 520, "& th": { whiteSpace: "nowrap" } }} size="small" aria-label="Spectrum channel values"><TableHead><TableRow><TableCell>Channel</TableCell><TableCell>{frequencyTicks.reference === null ? "Frequency (GHz)" : `Frequency offset from ${frequencyTicks.referenceLabel} GHz (GHz)`}</TableCell><TableCell>{brightnessTicks.reference === null ? "Brightness temperature (K)" : `Brightness offset from ${brightnessTicks.referenceLabel} K (K)`}</TableCell></TableRow></TableHead>
         <TableBody>{points.slice(page * 50, page * 50 + 50).map((point) => <TableRow key={point.channel} selected={pin?.spectrum === index && pin.channel === point.channel}>
-          <TableCell><Button onClick={(event) => pinChannel(point.channel, event.currentTarget)} aria-label={`Inspect channel ${point.channel + 1}`}>{point.channel + 1}</Button></TableCell><TableCell>{exactValue(point.x)}</TableCell><TableCell>{exactValue(point.y)}</TableCell>
+          <TableCell><Button onClick={(event) => pinChannel(point.channel, event.currentTarget)} aria-label={`Inspect channel ${point.channel + 1}`}>{point.channel + 1}</Button></TableCell><TableCell>{formatFrequency(point.x, frequencyTicks.reference)}</TableCell><TableCell>{offsetText(point.y, brightnessTicks.reference)}</TableCell>
         </TableRow>)}</TableBody></Table>
     </TableContainer><TablePagination component="div" count={points.length} page={page} onPageChange={(_, value) => setPage(value)} rowsPerPage={50} rowsPerPageOptions={[50]} sx={{ "& .MuiTablePagination-toolbar": { px: 0, flexWrap: "wrap" }, "& .MuiTablePagination-spacer": { display: "none" }, "& .MuiTablePagination-actions": { ml: 1 } }} /></Box>}
   </Stack>;

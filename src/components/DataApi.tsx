@@ -88,8 +88,8 @@ function CopyableCode({ text, label }: { text: string; label: string }) {
 export function DataApi() {
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
-      <Link component={RouterLink} to="/data_access" sx={{ display: "inline-block", mb: 2 }}>← Use data</Link>
-      <PageIntro eyebrow="Data reference" title="API access">
+      <Link component={RouterLink} to="/data_access" sx={{ display: "inline-block", mb: 2 }}>← Access data</Link>
+      <PageIntro title="API access">
         Download individual scans with anonymous HTTPS requests. Start with discovery,
         keep the returned identifiers, and preserve units and missing values.
       </PageIntro>

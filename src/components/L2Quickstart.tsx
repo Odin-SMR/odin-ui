@@ -1,24 +1,22 @@
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import DownloadIcon from "@mui/icons-material/Download";
-import { Alert, Box, Button, Container, Link, Stack, Typography } from "@mui/material";
+import { Box, Button, Container, Link, Stack, Typography } from "@mui/material";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import script from "../../public/parquet/l2-quickstart.py?raw";
 import { PageIntro } from "./PageIntro";
 
 const asset = (name: string) => `${import.meta.env.BASE_URL}parquet/${name}`;
-const sqlBlock = (name: string) => script.match(new RegExp(`${name} = """\\n([\\s\\S]*?)\\n"""`))?.[1] ?? "";
+const sampleRelease = "odin-parquet-examples-20261113";
+const sampleHash = "cffb359348a56bedc32e9164f74a9dfc65b9dbfe8858eb5b9477fd55a051d149";
+const sampleUrl = `https://odin-smr.org/parquet/releases/${sampleRelease}/files/${sampleHash}.parquet`;
+const countScans = `import duckdb
+
+duckdb.sql("""
+    SELECT count(DISTINCT scan_id) AS scans
+    FROM 'ozone.parquet'
+""").show()`;
 const commands = `python -m pip install duckdb==1.4.4
 python l2-quickstart.py`;
-const openFile = `import duckdb
-
-con = duckdb.connect()
-con.execute("SET TimeZone = 'UTC'")
-# Use the verified local file saved by l2-quickstart.py.
-path = "cffb359348a56bedc32e9164f74a9dfc65b9dbfe8858eb5b9477fd55a051d149.parquet"
-con.read_parquet(path, hive_partitioning=False).create_view("l2")
-# Run any SQL below with con.sql(""" ... """).show()`;
-
 function Code({ label, text }: { label: string; text: string }) {
   const [status, setStatus] = useState("");
   const copy = async () => {
@@ -35,84 +33,57 @@ function Code({ label, text }: { label: string; text: string }) {
   </Box>;
 }
 
-const detailSx = { my: 2, "& summary": { cursor: "pointer", py: 1.5, fontWeight: 500 }, "& summary:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: 2 } };
 const sectionSx = { mt: 5, maxWidth: "84ch", minWidth: 0 };
 
 export default function L2Quickstart() {
-  const [example, setExample] = useState<"counts" | "regions">("counts");
   return <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 } }}>
-    <Link component={RouterLink} to="/data_access" sx={{ display: "inline-block", mb: 2 }}>← Use the data</Link>
-    <PageIntro eyebrow="Level 2 · Python & DuckDB" title="Your first L2 analysis">
-      Start with a small ozone file. Learn what a row means, count observations, then find tropical or polar profiles.
-    </PageIntro>
+    <Link component={RouterLink} to="/data_access" sx={{ display: "inline-block", mb: 2 }}>← Access data</Link>
+    <PageIntro title="Read one Parquet file">Count the scans in a small set of Level 2 ozone profiles from 25–26 August 2001.</PageIntro>
+    <Stack component="nav" aria-label="Parquet example sections" direction="row" useFlexGap sx={{ flexWrap: "wrap", gap: 2.5, mb: 3 }}>
+      <Link href="#quickstart-download">Download</Link>
+      <Link href="#count-scans">Count scans</Link>
+      <Link href="#quickstart-interpret">Fields and quality</Link>
+      <Link href="#quickstart-query">Further analysis</Link>
+    </Stack>
     <Box component="section" aria-labelledby="quickstart-download" sx={{ ...sectionSx, mt: 0 }}>
-      <Typography id="quickstart-download" component="h2" variant="h5" gutterBottom>1. Open a small, known dataset</Typography>
-      <Typography>Level 2 contains atmospheric profiles retrieved from the calibrated Level 1 spectra. Parquet stores those values in columns, so DuckDB can query them with SQL directly from Python.</Typography>
-      <Box sx={{ bgcolor: "action.hover", borderRadius: 2, p: 2, my: 2 }}>
-        <Typography sx={{ fontWeight: 600 }}>Ozone · 25–26 August 2001 · 2.05 MiB</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mt: .5 }}>221 scans / 6,188 vertical rows. Project ALL-Strat-v3.0.0, frequency mode 1, product O3-501GHz-20to50km.</Typography>
-      </Box>
-      <Typography>Download the script, save it in a new folder, and run these commands with Python. It downloads one public file, verifies its size and SHA256, and runs the examples below. No account is needed.</Typography>
-      <Button variant="contained" startIcon={<DownloadIcon />} href={asset("l2-quickstart.py")} download sx={{ mt: 2 }}>Download Python example</Button>
-      <Code label="Install and run" text={commands} />
-      <Typography variant="body2" color="text.secondary">Tested with Python 3.12 and DuckDB 1.4.4. Results and input provenance are saved beside the script. Repeated runs reuse the verified local file.</Typography>
-      <Box component="details" sx={detailSx}>
-        <Box component="summary">Choose other products or dates</Box>
-        <Typography variant="body2">Use the <Link component={RouterLink} to="/data_access/files#parquet-archive">archive file index</Link> to choose a project, product, mode and month. It selects whole files; latitude filters are applied to their rows in DuckDB. Keep the processing identity and schema with your selection. Do not combine projects or overlapping files without checking for duplicate observations.</Typography>
-        <Typography variant="body2" sx={{ mt: 1.5 }}>For the checked tutorial files, the <Link component={RouterLink} to="/data_access/files#parquet-access">sample catalog</Link> provides exact URLs, checksums and a selection JSON. The <Link component={RouterLink} to="/data_access/parquet-guide">full analysis guide</Link> explains selected-file notebooks and larger analyses.</Typography>
-      </Box>
+      <Typography id="quickstart-download" component="h2" variant="h5" gutterBottom>Download the ozone sample</Typography>
+      <Typography>Save the file as <code>ozone.parquet</code> in your working folder.</Typography>
+      <Button variant="contained" startIcon={<DownloadIcon />} href={sampleUrl} download="ozone.parquet" sx={{ mt: 1.5 }}>Download sample (2.05 MiB)</Button>
+    </Box>
+    <Box component="section" aria-labelledby="count-scans" sx={sectionSx}>
+      <Typography id="count-scans" component="h2" variant="h5" gutterBottom>Count the scans in Python</Typography>
+      <Typography>Install DuckDB with <code>python -m pip install duckdb==1.4.4</code>, then run this Python example from the folder containing the file.</Typography>
+      <Code label="Count scans" text={countScans} />
+      <Typography><strong>Expected result: 221 scans.</strong> Each of the 6,188 rows holds one vertical level. Counting distinct scan IDs gives the number of scans in this file.</Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>The stored quality flag is unknown (null) throughout this sample. The count includes all scans.</Typography>
     </Box>
 
     <Box component="section" aria-labelledby="quickstart-interpret" sx={sectionSx}>
-      <Typography id="quickstart-interpret" component="h2" variant="h5" gutterBottom>2. Read a row in context</Typography>
-      <Typography>A row is one altitude level. Several rows sharing a scan ID form a vertical profile; a row count is not a count of observations.</Typography>
+      <Typography id="quickstart-interpret" component="h2" variant="h5" gutterBottom>Fields and quality</Typography>
+      <Typography>Project ALL-Strat-v3.0.0, frequency mode 1, standard inversion, product O3-501GHz-20to50km.</Typography>
       <Box component="dl" sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", sm: "minmax(10rem, 1fr) 3fr" }, columnGap: 3, rowGap: 1, my: 2, "& dt": { fontWeight: 600 }, "& dd": { m: 0, mb: { xs: 1, sm: 0 } } }}>
         <Box component="dt">Identity & time</Box><Box component="dd"><code>scan_id</code> plus project, mode and product; <code>time</code> is UTC.</Box>
         <Box component="dt">Location</Box><Box component="dd"><code>lat_1d</code> / <code>lon_1d</code> locate the scan in degrees. <code>latitude</code> / <code>longitude</code> vary by vertical level.</Box>
-        <Box component="dt">Vertical coordinate</Box><Box component="dd"><code>altitude</code> is in metres; <code>pressure</code> in Pa.</Box>
+        <Box component="dt">Vertical coordinate</Box><Box component="dd">The file stores <code>altitude</code> in metres and <code>pressure</code> in Pa. Divide altitude by 1,000 for the kilometres shown on the plots.</Box>
         <Box component="dt">Ozone & uncertainty</Box><Box component="dd"><code>vmr</code>, <code>error_noise</code> and <code>error_total</code> are in mol/mol. Multiply by 10⁶ to display ppmv.</Box>
       </Box>
-      <Alert severity="info">The quality flag is unknown (null) in this example file. The queries describe unscreened data; they do not establish suitability for a scientific analysis.</Alert>
-      <Box component="details" sx={detailSx}>
-        <Box component="summary">Quality, resolution and missing values</Box>
-        <Typography variant="body2">Keep <code>quality</code>, <code>meas_response</code>, errors and averaging kernels (<code>avk</code>) with the profile. Measurement response is not an uncertainty; grid spacing is not vertical resolution. A missing or failed retrieval is not a zero. Use product-specific validation guidance before defining screening criteria.</Typography>
-        <Typography variant="body2" sx={{ mt: 1.5 }}>These field names apply to this scalar L2 generation. L2I stores separate retrieval diagnostics and includes failures. Other generations can contain nested arrays. See the <Link component={RouterLink} to="/data_access/parquet-schema">schema guide</Link> and <Link href={asset("releases/odin-parquet-examples-20261113/schema.md")}>exact sample dictionary</Link>.</Typography>
-        <Typography variant="body2" sx={{ mt: 1.5 }}>The source stores UTC timestamps at nanosecond precision. DuckDB 1.4.4 reads timezone-aware timestamps at microsecond precision; keep the original file for precise time work. These examples group dates in UTC.</Typography>
-      </Box>
+      <Typography sx={{ mb: 1.5 }}>Keep the quality flag, measurement response, uncertainties and averaging kernels with each profile. Missing values represent unknowns. Use the <Link component={RouterLink} to="/data_access/parquet-schema">schema guide</Link> and <Link href={asset(`releases/${sampleRelease}/schema.md`)}>sample dictionary</Link> to interpret the fields for this processing version.</Typography>
+      <Typography variant="body2" color="text.secondary">The file stores UTC time at nanosecond precision. DuckDB 1.4.4 reads these timestamps at microsecond precision. Retain the source file for precise time work.</Typography>
     </Box>
-
     <Box component="section" aria-labelledby="quickstart-query" sx={sectionSx}>
-      <Typography id="quickstart-query" component="h2" variant="h5" gutterBottom>3. Ask a first question</Typography>
-      <Typography>The downloaded script runs these SQL examples. To experiment in your own Python session, open the verified file first.</Typography>
-      <Box component="details" sx={detailSx}><Box component="summary">Open the file in Python</Box><Code label="Open verified Parquet" text={openFile} /></Box>
-      <Stack direction={{ xs: "column", sm: "row" }} role="group" aria-label="L2 example" sx={{ gap: 1, mt: 2 }}>
-        <Button variant={example === "counts" ? "contained" : "outlined"} aria-pressed={example === "counts"} onClick={() => setExample("counts")}>Count observations</Button>
-        <Button variant={example === "regions" ? "contained" : "outlined"} aria-pressed={example === "regions"} onClick={() => setExample("regions")}>Find a region</Button>
+      <Typography id="quickstart-query" component="h2" variant="h5" gutterBottom>Further analysis</Typography>
+      <Typography>The full example counts scans by UTC day, selects tropical or polar scans using their reference latitude, and calculates an illustrative tropical mean in 5 km altitude bins. It records the file checksum, exact queries and results.</Typography>
+      <Link href={asset("l2-quickstart.py")} download underline="always" sx={{ display: "inline-block", mt: 1.5 }}>Download Python example</Link>
+      <Typography sx={{ mt: 1.5 }}>Save the script in a new folder and run these terminal commands there.</Typography>
+      <Code label="Install and run" text={commands} />
+      <Typography variant="body2">The mean includes unscreened values. It weights scans equally within each bin and reports the number of contributing scans. Scientific interpretation requires product-specific screening, sampling, vertical resolution and uncertainty. See the <Link href={asset(`releases/${sampleRelease}/README.md`)}>sample provenance and citation notes</Link>.</Typography>
+      <Typography component="h3" variant="h6" sx={{ mt: 3, mb: 1 }}>Work with other files</Typography>
+      <Typography>Choose a project, product, mode and storage month in the <Link component={RouterLink} to="/data_access/files#parquet-archive">archive file index</Link>. The <Link component={RouterLink} to="/data_access/files#parquet-access">sample catalog</Link> lists checked tutorial files with their checksums.</Typography>
+      <Stack direction="row" useFlexGap sx={{ mt: 2, flexWrap: "wrap", gap: 2 }}>
+        <Link href={asset("first-profile.ipynb")} download>First profile notebook</Link>
+        <Link component={RouterLink} to="/data_access/parquet-guide">Analysis guide and notebooks</Link>
+        <Link href="https://duckdb.org/docs/stable/data/parquet/overview.html">DuckDB Parquet reference</Link>
       </Stack>
-      {example === "counts" ? <>
-        <Typography variant="body2" sx={{ mt: 2 }}>Count vertical rows and distinct scans by UTC day and stored quality flag. Unknown quality and missing latitude remain visible.</Typography>
-        <Code key="counts" label="SQL · daily counts" text={sqlBlock("SUMMARY_SQL")} />
-      </> : <>
-        <Typography variant="body2" sx={{ mt: 2 }}>Select scan reference latitudes: tropics −23.5° to +23.5°, northern polar band ≥60°, southern polar band ≤−60°. These are explicit example bands, not a polar-vortex mask. Change the final region filter to try another band.</Typography>
-        <Code key="regions" label="SQL · tropical or polar scans" text={sqlBlock("REGION_SQL")} />
-        <Typography variant="body2" color="text.secondary">This returns the matching scans in this product and file. Keep project, mode and product identity with the scan IDs when finding their profiles or diagnostics.</Typography>
-      </>}
-      <Box component="details" sx={detailSx}>
-        <Box component="summary">Try a simple altitude-binned mean</Box>
-        <Typography variant="body2">This example converts ozone to ppmv, groups tropical values in 5 km altitude bins between 20 and 50 km, then gives each contributing scan equal weight within a bin. It separates UTC days and quality flags, excludes non-finite values, and reports sample counts. It does not apply quality screening, account for sampling bias or averaging kernels, or estimate uncertainty on the mean.</Typography>
-        <Code label="SQL · illustrative mean" text={sqlBlock("AVERAGE_SQL")} />
-      </Box>
-    </Box>
-
-    <Box component="section" sx={{ ...sectionSx, pt: 3, borderTop: 1, borderColor: "divider" }}>
-      <Typography component="h2" variant="h6" gutterBottom>Ready to explore further?</Typography>
-      <Stack direction={{ xs: "column", sm: "row" }} useFlexGap sx={{ flexWrap: "wrap", gap: 1.5 }}>
-        <Button variant="contained" component={RouterLink} to="/explore">Explore the observations</Button>
-        <Button variant="outlined" component={RouterLink} to="/data_access/files">Choose Parquet files</Button>
-        <Button variant="outlined" href={asset("first-profile.ipynb")} download>Download a profile notebook</Button>
-      </Stack>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>For research, retain the release, file hashes, processing identity, queries and screening choices. Read the <Link href={asset("releases/odin-parquet-examples-20261113/README.md")}>sample provenance and citation notes</Link>. This small snapshot does not describe mission-wide coverage.</Typography>
-      <Typography variant="body2" sx={{ mt: 2 }}>Tool reference: <Link href="https://duckdb.org/docs/stable/data/parquet/overview.html">DuckDB Parquet queries</Link>.</Typography>
     </Box>
   </Container>;
 }

@@ -44,23 +44,25 @@ describe("honest timeline visualization", () => {
     expect(Number(negative?.getAttribute("y"))).toBeGreaterThanOrEqual(baseline);
     expect(Number(negative?.getAttribute("height"))).toBeGreaterThan(0);
     act(() => negative?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(updateYear).not.toHaveBeenCalled();
-    const drill = [...document.querySelectorAll("button")].find((button) => button.textContent === "View 2015 monthly");
-    act(() => drill?.click());
     expect(updateYear).toHaveBeenCalledWith(2015);
-    act(() => positive?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const year = container.querySelector('[data-year-target="2015"]')!;
+    expect(year.getAttribute("tabindex")).toBe("0");
+    act(() => year.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })));
+    expect(updateYear).toHaveBeenCalledTimes(2);
+    hover(positive);
     expect(document.body.textContent).toContain("ClO, O3, N2O");
-    expect(document.body.textContent).toContain("501.180 - 501.580, 501.980 - 502.380");
+    expect(document.body.textContent).toContain("501.2 - 501.6, 502 - 502.4");
   });
   it.each(["loading", "failed", "empty"])("shows %s without an observation chart or fake zeros", async (state) => {
     await render(<FrequencyTimelinePlot data={{ Data: {}, Years: [] }} loading={state === "loading"} error={state === "failed" ? "Storage request failed" : null} />);
-    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    expect(container.querySelector('svg[aria-label*="frequency-mode timeline"]')).toBeNull();
     expect(container.textContent).toContain(state === "loading" ? "Loading Level 1 statistics" : state === "failed" ? "Statistics unavailable: Storage request failed" : "No frequency-mode records");
   });
   it("refuses to plot unsafe accumulated values instead of rounded totals", async () => {
     await render(<FrequencyTimelinePlot data={annual({ "1": [[2015, Number.MAX_SAFE_INTEGER]], "2": [[2015, 1]] })} loading={false} error={null} />);
     expect(container.textContent).toContain("stacked totals cannot be displayed exactly");
-    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    expect(container.querySelector('svg[aria-label*="frequency-mode timeline"]')).toBeNull();
   });
   it("preserves NULL and signed L1 values in comparison while keeping valid percentage behavior", async () => {
     const data: YearResponse = { Year: 2015, Months: [1, 2, 3, 4], Data: { "1": [[1, null], [2, 0], [3, -2], [4, 2]] } };
@@ -75,7 +77,7 @@ describe("honest timeline visualization", () => {
     expect(document.body.textContent).toContain("L2 / L1: —");
     hover(container.querySelector('[data-level="2"][data-group="4"][data-mode="1"]'));
     act(() => container.querySelector('[data-level="2"][data-group="4"][data-mode="1"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(document.body.textContent).toContain("L2 / L1: 50.0 %");
+    expect(document.body.textContent).toContain("L2 / L1: 50 %");
   });
   it("treats an unavailable L2 value as missing rather than inventing a zero", async () => {
     await render(<FrequencyTimelinePlot data={annual({ "999": [[2015, 2]] })} loading={false} error={null} level2={[]} />);
@@ -84,8 +86,8 @@ describe("honest timeline visualization", () => {
     expect(tooltipText()).toContain("L2 countMissing");
     expect(tooltipText()).not.toContain("L2 count0");
   });
-  it("shows a full monthly period, exact grouped counts and filled L2 bars", async () => {
-    const data: YearResponse = { Year: 2023, Months: [1], Data: { "1": [[1, 12340]] } };
+  it("shows a monthly period, four-significant-digit counts and filled L2 bars", async () => {
+    const data: YearResponse = { Year: 2023, Months: [1], Data: { "1": [[1, 12341]] } };
     await render(<FrequencyTimelinePlot data={data} loading={false} error={null} level2={[{ group: 1, "1": 6170 }]} />);
     const l1 = container.querySelector('[data-level="1"][data-mode="1"]');
     const l2 = container.querySelector('[data-level="2"][data-mode="1"]');
@@ -94,9 +96,9 @@ describe("honest timeline visualization", () => {
     expect(container.textContent).toContain("L1 · left barL2 · right bar");
     hover(l2);
     expect(tooltipText()).toContain("January 2023 · FM 1");
-    expect(tooltipText()).toContain("L1 count12,340L2 count6,170L2 / L150.0 %");
+    expect(tooltipText()).toContain("L1 count≈12,340L2 count6,170L2 / L150 %");
     expect(tooltipText()).toContain("ClO, O3, N2O");
-    expect(tooltipText()).toContain("501.180 - 501.580, 501.980 - 502.380 GHz");
+    expect(tooltipText()).toContain("501.2 - 501.6, 502 - 502.4 GHz");
     expect(l2?.getAttribute("aria-describedby")).toBe(document.querySelector('[role="tooltip"]')?.id);
     expect(l2?.querySelector("title")).toBeNull();
     act(() => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
@@ -144,7 +146,7 @@ describe("honest timeline visualization", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(response))));
     await render(year === null ? <StackedBarPlot /> : <StackedBarPlotCompare year={year} level2={[]} />);
     expect(container.textContent).toContain("Statistics unavailable: Statistics returned an unsupported timeline format.");
-    expect(container.querySelector('svg[role="img"]')).toBeNull();
+    expect(container.querySelector('svg[aria-label*="frequency-mode timeline"]')).toBeNull();
     expect(container.querySelector('[data-count-state]')).toBeNull();
   });
 });

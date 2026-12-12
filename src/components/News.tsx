@@ -24,23 +24,23 @@ export function News() {
 
   return (
     <Container maxWidth="lg" sx={{ py: 4 }}>
-      <PageIntro eyebrow="Mission archive" title="News & mission updates">
-        Announcements, product notices and scientific updates from the Odin-SMR team.
-      </PageIntro>
-      <Alert severity="info" sx={{ mb: 3 }}>
-        Satellite operations have ended and archive reprocessing continues. Older
-        announcements below are retained as published and reflect their original date.
-      </Alert>
+      <Link href="/mission" sx={{ display: "inline-block", mb: 2 }}>← About the mission</Link>
+      <PageIntro title="News & mission updates">Search announcements, product notices and scientific updates. Each article describes conditions at its publication date.</PageIntro>
       <TextField label="Search news" placeholder="Search by topic, product or year" value={query} onChange={(event) => setQuery(event.target.value)} fullWidth
         slotProps={{ input: { startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment> } }}
         sx={{ maxWidth: 560, mb: 2 }} />
       <Typography role="status" variant="body2" color="text.secondary" sx={{ mb: 3 }}>
         {filtered.length} {filtered.length === 1 ? "update" : "updates"}{query.trim() ? ` matching “${query.trim()}”` : " in the archive"}
       </Typography>
+      {filtered.length > 1 && <Box component="nav" aria-label="Updates by year" sx={{ display: "flex", gap: 2, flexWrap: "wrap", pb: 2 }}>
+        {[...new Set(filtered.map(item => item.date.slice(0, 4)))].map(year => (
+          <Link key={year} href={`#news-${filtered.find(item => item.date.startsWith(year))!.slug}`}>{year}</Link>
+        ))}
+      </Box>}
       <Box sx={{ display: "grid", gap: 3 }}>
         {filtered.map((item) => (
-          <Box component="article" key={item.slug} aria-labelledby={`news-${item.slug}`} sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden", display: "grid", gridTemplateColumns: item.image ? { xs: "1fr", md: "minmax(0, 3fr) minmax(0, 2fr)" } : "1fr" }}>
-            <Box sx={{ p: { xs: 2, sm: 3 }, minWidth: 0 }}>
+          <Box component="article" key={item.slug} aria-labelledby={`news-${item.slug}`} sx={{ borderTop: 1, borderColor: "divider", pt: 2, display: "grid", gridTemplateColumns: item.image ? { xs: "1fr", md: "minmax(0, 3fr) minmax(0, 2fr)" } : "1fr" }}>
+            <Box sx={{ minWidth: 0, pr: { md: 3 } }}>
               <Typography component="time" dateTime={item.date} variant="caption" color="text.secondary">
                 {new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(item.date))}
               </Typography>

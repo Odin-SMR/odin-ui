@@ -10,7 +10,7 @@ const base = process.argv[3] ?? (mode === "--fixture" ? "http://127.0.0.1:4173" 
 const fixtureMode = mode === "--fixture";
 const contract = JSON.parse(await fs.readFile(new URL("../src/odinApi/fixtures/pilot-http-contract.json", import.meta.url), "utf8"));
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true, serviceWorkers: fixtureMode ? "block" : "allow" });
 const errors = [];
 const requests = [];
 let phase = "ready";
@@ -30,8 +30,14 @@ page.on("request", (request) => {
   if (url.pathname.startsWith("/rest_api/") || url.pathname.startsWith("/api/")) requests.push(url);
 });
 
-if (fixtureMode) await page.route("**/rest_api/**", async (route) => {
+if (fixtureMode) assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname), "Use a local fixture server");
+if (fixtureMode) await page.route("**/*", async (route) => {
   const url = new URL(route.request().url());
+  if (url.origin !== new URL(base).origin || url.pathname.startsWith("/api/")) {
+    errors.push(`Unexpected fixture request ${url.origin}${url.pathname}`);
+    await route.abort(); return;
+  }
+  if (!url.pathname.startsWith("/rest_api/")) { await route.continue(); return; }
   assert.ok(url.pathname.startsWith("/rest_api/pilot/v1/"));
   const record = Object.values(contract).find((entry) => new URL(entry.url, base).pathname === url.pathname);
   assert.ok(record, `Unexpected fixture route ${url.pathname}`);
@@ -80,7 +86,7 @@ try {
     await page.getByRole("button", { name: "Download log JSON", exact: true }).waitFor();
     await page.waitForFunction(() => Array.from(document.querySelectorAll("button"))
       .some((button) => button.textContent === "Download log JSON" && !button.disabled), null, { timeout: 120_000 });
-    assert.ok(await page.locator(".fc-daygrid-event").count() > 0);
+    await page.locator("#pilot-calendar").getByText(/^FM\d+ · \d+$/).first().waitFor();
     assert.ok(requests.every((url) => url.pathname.startsWith("/rest_api/pilot/v1/") && (url.pathname.endsWith("/status") || url.searchParams.get("release_id") === status.release_id)));
     const spectra = await download("Download spectra JSON");
     const log = await download("Download log JSON");
@@ -89,7 +95,7 @@ try {
     assert.equal(log.body.Count, null);
     assert.ok(log.body.Data && !Array.isArray(log.body.Data));
     assert.ok(spectra.filename.startsWith(status.release_id.replace(/[^a-zA-Z0-9_-]/g, "_")));
-    const spectrumPath = await page.getByRole("img", { name: "Brightness temperature spectrum" }).locator("path").getAttribute("d");
+    const spectrumPath = await page.getByRole("img", { name: "Brightness temperature spectrum" }).locator('path[data-spectrum-line][data-spectrum-index="0"]').getAttribute("d");
     const positiveBandStarts = spectra.body.Data.Frequency.SubBandIndex[0].filter((start) => start >= 1);
     const finiteChannels = spectra.body.Data.Spectrum[0].filter((value) => typeof value === "number" && Number.isFinite(value));
     assert.equal((spectrumPath.match(/M/g) ?? []).length, positiveBandStarts.length, "Spectrum must begin a separate curve for every explicit band");
@@ -102,9 +108,11 @@ try {
       assert.equal(logProvenance.release_id, contract.status.body.release_id);
       assert.ok(isDeepStrictEqual(spectrumResponse, contract.l1b.body), "Spectrum download changed the Flask payload, including signed zeros");
       assert.ok(isDeepStrictEqual(logResponse, contract.log.body), "Log download changed the Flask payload");
-      await page.getByRole("combobox", { name: "Spectrum" }).click();
-      await page.getByRole("option", { name: "2 of 2", exact: true }).click();
-      assert.ok((await page.locator("body").textContent()).includes("Quality: 208"));
+      await page.getByRole("combobox", { name: /^Inspect spectrum/ }).click();
+      await page.getByRole("option", { name: "2 · 50 km", exact: true }).click();
+      await page.getByRole("button", { name: "Spectrum details", exact: true }).click();
+      assert.ok((await page.getByRole("dialog").textContent()).includes("Quality: 208"));
+      await page.getByRole("button", { name: "Close Spectrum details" }).click();
       checks.push("exact Flask Log object and nullable counts", "full spectrum/metadata download equivalence", "spectrum selection");
     } else {
       const scan = spectra.body.Data.ScanID?.[0];
@@ -114,7 +122,7 @@ try {
       const modes = modeLabels.map((label) => Number(label.replace(/^FM\s*/, ""))).sort((a, b) => a - b);
       assert.deepEqual(modes, [...status.coverage.freqmodes].sort((a, b) => a - b));
       await page.keyboard.press("Escape");
-      assert.equal(await page.locator('svg circle[fill="blue"]').count(), 1, "The selected scan is absent from the map");
+      assert.equal(await page.getByRole("button", { name: /^Select scan /, pressed: true }).count(), 1, "The selected scan is absent from the map");
       const sourceBodies = [];
       for (const artifact of [spectra, log]) {
         const response = await page.context().request.get(new URL(artifact.body.Pilot.url, base).href);

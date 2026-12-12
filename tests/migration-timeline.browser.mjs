@@ -51,6 +51,9 @@ try {
   });
   assert.ok(signed.height > 0 && signed.y >= signed.zero);
   assert.equal(await page.locator('[data-mode="2"][data-group="2015"][data-count-state="missing"]').count(), 1);
+  await page.getByRole("button", { name: "View monthly statistics for 2015", exact: true }).click();
+  await page.getByRole("heading", { name: "2015 monthly archived L1 statistics", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Clear monthly view", exact: true }).click();
   for (const year of [1, 1999, 2099, 9999, 2015]) {
     await page.getByLabel("Statistics year", { exact: true }).fill(String(year));
     await page.getByRole("button", { name: "Show monthly statistics", exact: true }).click();
@@ -74,7 +77,7 @@ try {
   assert.deepEqual(errors, []);
   const result = { fixture_only: true, production_parity: false, requests, signed_geometry: signed, release,
     timeline_sha256: annual.headers["X-Odin-Timeline-SHA256"], source_manifest_sha256: annual.headers["X-Odin-Source-Manifest-SHA256"],
-    checks: ["no science before readiness", "migration-only pinned requests", "real responsive signed/NULL SVG", "explicit years1/1999/2099/9999", "anonymous exact JSON download/source", "no browser errors"],
+    checks: ["no science before readiness", "migration-only pinned requests", "real responsive signed/NULL SVG", "one-click annual year selection", "explicit years1/1999/2099/9999", "anonymous exact JSON download/source", "no browser errors"],
     screenshot: "/tmp/odin-migration-timeline-fixture.png" };
   await fs.writeFile("/tmp/odin-migration-timeline-browser-result.json", `${JSON.stringify(result, null, 2)}\n`);
   console.log(JSON.stringify(result));

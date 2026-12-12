@@ -1,13 +1,10 @@
 import Brightness4Icon from "@mui/icons-material/Brightness4";
 import Brightness7Icon from "@mui/icons-material/Brightness7";
-import CloseIcon from "@mui/icons-material/Close";
-import MenuIcon from "@mui/icons-material/Menu";
 import {
-  AppBar, Box, Button, CircularProgress, Divider, Drawer, IconButton,
-  List, ListItemButton, ListItemText, ListSubheader, Toolbar, Tooltip, Typography,
+  AppBar, Box, CircularProgress, Container, IconButton, Link as MuiLink, Tooltip, Typography,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef } from "react";
 import { BrowserRouter, Link, Route, Routes, useLocation } from "react-router-dom";
 import { Documents } from "./components/Documents";
 import Footer from "./components/Footer";
@@ -23,6 +20,7 @@ const Level1 = lazy(() => import("./components/Level1").then((module) => ({ defa
 const MigrationPilot = lazy(() => import("./components/MigrationPilot"));
 const MigrationArchive = lazy(() => import("./components/MigrationArchive"));
 const ParquetDocumentation = lazy(() => import("./components/ParquetDocumentation"));
+const Mission = lazy(() => import("./components/Mission"));
 const Instrument = lazy(() => import("./components/Instrument"));
 const Explore = lazy(() => import("./components/Explore"));
 const L2Quickstart = lazy(() => import("./components/L2Quickstart"));
@@ -31,21 +29,15 @@ const OdinMcp = lazy(() => import("./components/OdinMcp"));
 const DataApi = lazy(() => import("./components/DataApi").then((module) => ({ default: module.DataApi })));
 
 const navigation = [
-  { label: "Mission", to: "/" },
-  { label: "Instrument", to: "/instrument" },
-  { label: "Use data", to: "/data_access" },
-  { label: "Explore", to: "/explore" },
-];
-const shortcuts = [
-  { label: "Level 2 calendar", to: "/level2/calendar" },
-  { label: "Level 1 calendar", to: "/level1/calendar" },
-  { label: "Parquet files", to: "/data_access/files" },
+  { label: "Explore data", to: "/explore", sections: ["/level1", "/level2"] },
+  { label: "About the mission", to: "/mission", sections: ["/instrument", "/documentation", "/news"] },
+  { label: "Access data", to: "/data_access", sections: ["/migration", "/migration-pilot"] },
 ];
 const pageTitles = [
-  ["/data_access/quickstart", "Level 2 quickstart"],
+  ["/data_access/quickstart", "Read one Parquet file"],
   ["/data_access/files", "Find Parquet files"],
   ["/data_access/api", "API access"],
-  ["/data_access/odin-mcp", "Odin MCP guide"],
+  ["/data_access/odin-mcp", "LLM-assisted queries"],
   ["/data_access/parquet-guide", "Parquet analysis guide"],
   ["/data_access/parquet-schema", "Parquet schemas"],
   ["/level1/statistics", "Measurement statistics"],
@@ -55,13 +47,15 @@ const pageTitles = [
   ["/migration", "S3 archive migration"],
   ["/news", "Mission updates"],
   ["/documentation", "Documentation"],
+  ["/instrument", "Platform and instruments"],
+  ["/", "Odin atmospheric archive"],
   ...navigation.map(({ to, label }) => [to, label]),
 ];
 const matches = (pathname: string, path: string) => pathname === path || (path !== "/" && pathname.startsWith(`${path}/`));
-const activeSection = (pathname: string, to: string) => matches(pathname, to) || (to === "/explore" && /^\/level[12]\//.test(pathname));
 
 function RouteEffects() {
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, key, state } = useLocation();
+  const focusTarget = typeof state?.focusTarget === "string" ? state.focusTarget : "";
   const previousPath = useRef(pathname);
   useEffect(() => {
     document.title = `${pageTitles.find(([path]) => matches(pathname, path))?.[1] ?? "Page not found"} · Odin-SMR`;
@@ -70,22 +64,26 @@ function RouteEffects() {
       window.scrollTo({ top: 0 });
       document.getElementById("main-content")?.focus({ preventScroll: true });
     }
-    if (!hash) return;
-    let id: string;
-    try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+    let id = focusTarget;
+    if (hash) {
+      try { id = decodeURIComponent(hash.slice(1)); } catch { return; }
+    }
+    if (!id) return;
     const scroll = () => {
       const target = document.getElementById(id);
       if (!target) return false;
+      if (target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+      target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "start" });
       return true;
     };
     if (scroll()) return;
-    // Lazy routes may mount after the location effect; honor their fragment once ready.
+    // Lazy routes mount after the location change. Focus the requested section when it appears.
     const observer = new MutationObserver(() => { if (scroll()) observer.disconnect(); });
     observer.observe(document.getElementById("main-content")!, { childList: true, subtree: true });
     const timer = window.setTimeout(() => observer.disconnect(), 10000);
     return () => { observer.disconnect(); window.clearTimeout(timer); };
-  }, [pathname, hash]);
+  }, [pathname, hash, key, focusTarget]);
   return null;
 }
 
@@ -93,36 +91,46 @@ function SiteLayout() {
   const theme = useTheme();
   const colorMode = useContext(ColorModeContext);
   const { pathname } = useLocation();
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const themeLabel = `Switch to ${theme.palette.mode === "dark" ? "light" : "dark"} theme`;
   return <Box sx={{ display: "flex", flexDirection: "column", minHeight: "100vh", minWidth: 0 }}>
     <RouteEffects />
     <Box component="a" href="#main-content" sx={{ position: "absolute", left: 16, top: -100, zIndex: 1500, bgcolor: "background.paper", color: "text.primary", p: 1.5, borderRadius: 1, "&:focus": { top: 8 } }}>Skip to content</Box>
-    <AppBar position="static" elevation={0}>
-      <Toolbar sx={{ gap: { xs: .5, sm: 1 }, minHeight: 64, maxWidth: 1920, width: "100%", mx: "auto", px: { xs: 2, sm: 3, xl: 4 }, py: { xs: 1, md: 0 } }}>
-        <IconButton color="inherit" aria-label="Open navigation menu" aria-expanded={drawerOpen} aria-controls={drawerOpen ? "mobile-navigation" : undefined} onClick={() => setDrawerOpen(true)} sx={{ display: { xs: "inline-flex", md: "none" }, ml: -1, flexShrink: 0 }}><MenuIcon /></IconButton>
-        <Typography variant="h6" component={Link} to="/" aria-label="Odin-SMR home" sx={{ textDecoration: "none", color: "inherit", mr: "auto", minWidth: 0, fontWeight: 500 }}>Odin-SMR</Typography>
-        <Box component="nav" aria-label="Main navigation" sx={{ display: { xs: "none", md: "flex" }, alignItems: "center", gap: .5 }}>
-          {navigation.map(({ to, label }) => <Button key={to} color="inherit" component={Link} to={to} aria-current={activeSection(pathname, to) ? "page" : undefined} sx={{ textDecoration: activeSection(pathname, to) ? "underline" : undefined, textUnderlineOffset: 6 }}>{label}</Button>)}
+    <AppBar position="static" color="transparent" elevation={0} sx={{ bgcolor: "background.paper", color: "text.primary", borderBottom: 1, borderColor: "divider" }}>
+      <Container maxWidth="lg" sx={{
+        display: "grid", alignItems: "center", columnGap: { sm: 3 },
+        gridTemplateColumns: { xs: "1fr auto", sm: "1fr auto auto" },
+        gridTemplateAreas: { xs: '"brand theme" "nav nav"', sm: '"brand nav theme"' },
+      }}>
+        <Typography variant="h6" component={Link} to="/" aria-label="Odin-SMR home" sx={{
+          gridArea: "brand", justifySelf: "start", py: 1.5, color: "inherit", textDecoration: "none", fontWeight: 700, letterSpacing: "-.035em",
+        }}>Odin-SMR</Typography>
+        <Box component="nav" aria-label="Main navigation" sx={{
+          gridArea: "nav", display: "flex", flexWrap: "wrap", alignItems: "stretch",
+          justifyContent: { xs: "space-between", sm: "start" }, columnGap: { xs: .5, sm: 3 },
+        }}>
+          {navigation.map(({ to, label, sections }) => {
+            const active = matches(pathname, to) || sections.some(path => matches(pathname, path));
+            return <MuiLink key={to} component={Link} to={to} underline="none"
+              aria-current={active ? (pathname === to ? "page" : "location") : undefined}
+              sx={{
+                display: "inline-flex", alignItems: "center", minHeight: { xs: 44, sm: 64 },
+                fontSize: { xs: ".875rem", sm: ".9375rem" }, fontWeight: 500,
+                color: active ? "primary.main" : "text.primary", borderBottom: 2,
+                borderColor: active ? "primary.main" : "transparent",
+                "&:hover": { color: "primary.main", borderColor: "currentColor" },
+              }}>{label}</MuiLink>;
+          })}
         </Box>
-        <Tooltip title={themeLabel}><IconButton onClick={colorMode.toggleColorMode} color="inherit" aria-label={themeLabel} sx={{ flexShrink: 0 }}>{theme.palette.mode === "dark" ? <Brightness7Icon /> : <Brightness4Icon />}</IconButton></Tooltip>
-      </Toolbar>
+        <Box sx={{ gridArea: "theme", justifySelf: "end" }}>
+          <Tooltip title={themeLabel}><IconButton onClick={colorMode.toggleColorMode} color="inherit" aria-label={themeLabel}>{theme.palette.mode === "dark" ? <Brightness7Icon /> : <Brightness4Icon />}</IconButton></Tooltip>
+        </Box>
+      </Container>
     </AppBar>
-    <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} slotProps={{ paper: { sx: { width: 360, maxWidth: "100%" } } }}>
-      <Box id="mobile-navigation" component="nav" aria-label="Mobile navigation">
-        <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", p: 2 }}><Typography variant="h6">Explore Odin-SMR</Typography><IconButton aria-label="Close navigation menu" onClick={() => setDrawerOpen(false)}><CloseIcon /></IconButton></Box>
-        <Divider />
-        <List onClick={() => setDrawerOpen(false)}>{navigation.map(({ to, label }) => <ListItemButton key={to} component={Link} to={to} selected={activeSection(pathname, to)} aria-current={activeSection(pathname, to) ? "page" : undefined}><ListItemText primary={label} /></ListItemButton>)}</List>
-        <Divider />
-        <List subheader={<ListSubheader component="div">Data shortcuts · no sign-in required</ListSubheader>} onClick={() => setDrawerOpen(false)}>{shortcuts.map(({ to, label }) => <ListItemButton key={to} component={Link} to={to}><ListItemText primary={label} /></ListItemButton>)}</List>
-        <Divider />
-        <List onClick={() => setDrawerOpen(false)}><ListItemButton component={Link} to="/documentation"><ListItemText primary="Documents" /></ListItemButton><ListItemButton component={Link} to="/news"><ListItemText primary="News" /></ListItemButton></List>
-      </Box>
-    </Drawer>
     <Box component="main" id="main-content" tabIndex={-1} sx={{ flexGrow: 1, width: "100%", maxWidth: 1920, mx: "auto", outline: "none" }}>
       <Suspense fallback={<Box role="status" sx={{ p: 4, display: "flex", alignItems: "center", gap: 2 }}><CircularProgress size={24} aria-hidden="true" /><Typography>Loading page…</Typography></Box>}>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/mission" element={<Mission />} />
           <Route path="/instrument" element={<Instrument />} />
           <Route path="/explore" element={<Explore />} />
           <Route path="/news" element={<News />} />

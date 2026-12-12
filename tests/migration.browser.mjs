@@ -11,7 +11,7 @@ const base = process.argv[3] ?? (fixtureMode ? "http://127.0.0.1:4173" : "https:
 const contract = JSON.parse(await fs.readFile(new URL("../src/odinApi/fixtures/migration-http-contract.json", import.meta.url), "utf8"));
 const fb = JSON.parse(await fs.readFile(new URL("../src/odinApi/fixtures/migration-fb-http-contract.json", import.meta.url), "utf8"));
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true, serviceWorkers: fixtureMode ? "block" : "allow" });
 const errors = [], requests = [];
 let phase = "ready";
 let mixedCounts = false;
@@ -24,10 +24,21 @@ function json(value) {
 }
 page.on("pageerror", (error) => errors.push(error.message));
 page.on("request", (request) => { const url = new URL(request.url()); if (url.pathname.startsWith("/rest_api/") || url.pathname.startsWith("/api/")) requests.push(url); });
-if (fixtureMode) await page.route("**/rest_api/**", async (route) => {
+if (fixtureMode) assert.ok(["127.0.0.1", "localhost"].includes(new URL(base).hostname), "Use a local fixture server");
+if (fixtureMode) await page.route("**/*", async (route) => {
   const url = new URL(route.request().url());
+  if (url.origin !== new URL(base).origin || url.pathname.startsWith("/api/")) {
+    errors.push(`Unexpected fixture request ${url.origin}${url.pathname}`);
+    await route.abort(); return;
+  }
+  if (!url.pathname.startsWith("/rest_api/")) { await route.continue(); return; }
   assert.ok(url.pathname.startsWith("/rest_api/migration/v1/"), `Unexpected source route ${url.pathname}`);
   if (!url.pathname.endsWith("/status")) assert.equal(url.searchParams.get("release_id"), "fixture-full");
+  if (url.pathname === "/rest_api/migration/v1/statistics/freqmode/timeline/") {
+    // This older release fixture contains scan data only. The timeline suite uses its own checked statistics artifact.
+    await route.fulfill({ status: 404, json: { detail: "No statistics for this fixture release" } });
+    return;
+  }
   if (fbMode) {
     const body = url.pathname.endsWith("/status") ? fb.status : url.pathname.includes("/period_info/") ? fb.calendar : url.pathname.includes("/Log/") ? fb.log : fb.scans;
     if (url.pathname.includes("freqmode_info") || url.pathname.includes("level1")) assert.equal(url.searchParams.get("backend"), "FB");
@@ -89,28 +100,33 @@ try {
       assert.equal(provenance.coverage, "mission"); assert.equal(logProvenance.coverage, "mission");
       assert.ok(isDeepStrictEqual(payload, contract.l1b.body), "Download changed full scientific payload or signed-zero values");
       assert.ok(isDeepStrictEqual(logPayload, contract.log.body));
-      const d = await page.getByRole("img", { name: "Brightness temperature spectrum" }).locator("path").getAttribute("d");
+      const d = await page.getByRole("img", { name: "Brightness temperature spectrum" }).locator('path[data-spectrum-line][data-spectrum-index="0"]').getAttribute("d");
       assert.equal((d.match(/M/g) ?? []).length, payload.Data.Frequency.SubBandIndex[0].filter((start) => start >= 1).length);
       assert.equal((d.match(/[ML]/g) ?? []).length, payload.Data.Spectrum[0].filter(Number.isFinite).length);
-      await select("Spectrum", "2 of 2");
-      await page.getByText("Quality: 208", { exact: false }).waitFor();
+      await select("Inspect spectrum", "2 · 50 km");
+      await page.getByRole("button", { name: "Spectrum details", exact: true }).click();
+      await page.getByRole("dialog").getByText("Quality: 208", { exact: false }).waitFor();
+      await page.getByRole("button", { name: "Close Spectrum details" }).click();
       checks.push("complete Flask download equality including signed zeros", "explicit inclusive subband boundaries", "spectrum selection");
       mixedCounts = true;
       const mixedStatus = statusResponse(); await page.reload(); await mixedStatus;
       await page.getByRole("img", { name: "Brightness temperature spectrum" }).waitFor();
-      const titles = await page.locator(".fc-event-title").allTextContents();
-      assert.ok(titles.includes("AC1 · FM1 · 491"));
-      assert.ok(titles.includes("AC2 · FM1 · Missing"));
-      assert.ok(titles.includes("AC2 · FM2 · -7"));
-      const countVisible = await page.locator(".fc-event-title").evaluateAll((elements) => elements.every((element) => {
-        const node = element.firstChild;
-        if (!node || node.nodeType !== Node.TEXT_NODE) return false;
-        const text = node.textContent, lastToken = text.lastIndexOf(" · ") + 3;
-        const range = document.createRange(); range.setStart(node, lastToken); range.setEnd(node, text.length);
-        const textBounds = range.getBoundingClientRect(), eventBounds = element.closest(".fc-daygrid-event").getBoundingClientRect();
-        return textBounds.width > 0 && textBounds.left >= eventBounds.left && textBounds.right <= eventBounds.right && textBounds.top >= eventBounds.top && textBounds.bottom <= eventBounds.bottom;
-      }));
-      assert.equal(countVisible, true, "Missing and signed counts must remain visible inside calendar event bounds");
+      const calendar = page.locator("#archive-calendar");
+      for (const title of ["AC1 · FM1 · 491", "AC2 · FM1 · Missing", "AC2 · FM2 · -7"]) {
+        const label = calendar.getByText(title, { exact: true });
+        await label.waitFor();
+        const countVisible = await label.evaluate(element => {
+          const node = element.firstChild;
+          if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+          const text = node.textContent, lastToken = text.lastIndexOf(" · ") + 3;
+          const range = document.createRange();
+          range.setStart(node, lastToken); range.setEnd(node, text.length);
+          const textBounds = range.getBoundingClientRect();
+          const eventBounds = element.closest('[role="button"]').getBoundingClientRect();
+          return textBounds.width > 0 && textBounds.left >= eventBounds.left && textBounds.right <= eventBounds.right && textBounds.top >= eventBounds.top && textBounds.bottom <= eventBounds.bottom;
+        });
+        assert.ok(countVisible, `Scan count must be visible inside its calendar event: ${title}`);
+      }
       assert.ok(!(await page.locator("body").textContent()).includes("unsupported data format"));
       checks.push("actual mixed Flask month retains null/signed counts and neighboring scan discovery");
       await select("Backend", "AC1");
@@ -148,7 +164,6 @@ try {
     assert.equal(requests.length, before);
     checks.push("outside catalogue coverage sends no data requests");
     if (fixtureMode) {
-      await page.getByText("Look up a scan identifier directly", { exact: true }).click();
       await page.getByLabel("Scan identifier", { exact: true }).fill("1000");
       await page.getByRole("button", { name: "Find scan", exact: true }).click();
       await page.getByRole("img", { name: "Brightness temperature spectrum" }).waitFor();
@@ -178,8 +193,7 @@ try {
     await page.getByRole("combobox", { name: /^Backend(?:\s|$)/ }).click();
     assert.deepEqual(await page.getByRole("option").allTextContents(), ["FB"]);
     await page.getByRole("option", { name: "FB", exact: true }).click();
-    await page.locator(".fc-daygrid-event").first().click();
-    await page.getByText("Look up a scan identifier directly", { exact: true }).click();
+    await page.locator("#archive-calendar").getByRole("button", { name: /FB · FM20/ }).first().click();
     await page.getByRole("combobox", { name: /^Scan backend(?:\s|$)/ }).click();
     assert.deepEqual(await page.getByRole("option").allTextContents(), ["FB"]);
     await page.getByRole("option", { name: "FB", exact: true }).click();
@@ -189,7 +203,7 @@ try {
     assert.equal(new URL(provenance.url, base).searchParams.get("backend"), "FB");
     assert.ok(requests.slice(before).every((url) => url.pathname.endsWith("/status") || url.searchParams.get("release_id") === "fixture-full"));
     assert.ok(!requests.slice(before).some((url) => url.pathname.includes("/L1b/")));
-    await page.locator('svg circle[fill="blue"]').first().waitFor();
+    await page.getByRole("button", { name: /^Select scan /, pressed: true }).first().waitFor();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.screenshot({ path: "/tmp/odin-full-ui-fb-fixture.png", fullPage: true });

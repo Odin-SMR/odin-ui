@@ -1,9 +1,4 @@
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import {
-  Accordion, AccordionDetails, AccordionSummary, Box, Chip, Container,
-  Link, List, ListItem, ListItemButton, Typography,
-} from "@mui/material";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { Box, Container, Link, Stack, Typography } from "@mui/material";
 import { Link as RouterLink } from "react-router-dom";
 import { PageIntro } from "./PageIntro";
 
@@ -21,53 +16,26 @@ const documents = [
 
 export const Documents = () => (
   <Container maxWidth="lg" sx={{ py: 4 }}>
-    <PageIntro eyebrow="Research resources" title="Odin/SMR documentation">
-      Find the processing methods, data formats and validation guidance needed to
-      work with SMR observations. Document dates are shown below; links open in a new tab.
-    </PageIntro>
-    <List aria-label="Scientific documentation" disablePadding sx={{ display: "grid", gap: 1.5, mb: 4 }}>
+    <Link component={RouterLink} to="/mission" sx={{ display: "inline-block", mb: 2 }}>← About the mission</Link>
+    <PageIntro title="Odin/SMR documentation">Processing methods, data formats, validation reports and the mission observing plan.</PageIntro>
+    <Stack component="nav" aria-label="Document collections" direction="row" useFlexGap sx={{ gap: 2.5, flexWrap: "wrap", mb: 3 }}>
+      <Link href="#processing-documents">Processing and validation</Link>
+      <Link href="#observing-plan-title">Observing plan</Link>
+      <Link component={RouterLink} to="/mission#articles">Scientific articles</Link>
+    </Stack>
+    <Typography component="h2" id="processing-documents" variant="h5" gutterBottom>Processing and validation</Typography>
+    <Box component="ul" aria-label="Scientific documentation" sx={{ listStyle: "none", pl: 0, m: 0, mb: 4, maxWidth: "84ch" }}>
       {documents.map((document) => (
-        <ListItem key={document.file} disablePadding sx={{ border: 1, borderColor: "divider", borderRadius: 2, overflow: "hidden" }}>
-          <ListItemButton component="a" href={`/documents/${document.file}`} target="_blank" rel="noopener noreferrer" aria-label={`${document.title}, PDF, ${document.date}, opens in a new tab`}
-            sx={{ px: { xs: 2, sm: 3 }, py: 2, alignItems: "flex-start", gap: 2 }}>
-            <Box sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: { xs: "column", sm: "row" }, gap: 1, justifyContent: "space-between" }}>
-              <Typography color="primary">{document.title}</Typography>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexShrink: 0 }}>
-                <Chip label="PDF" size="small" variant="outlined" sx={{ fontSize: 12 }} />
-                <Typography component="time" dateTime={document.date} variant="caption" color="text.secondary">{document.date}</Typography>
-              </Box>
-            </Box>
-            <OpenInNewIcon fontSize="small" color="action" sx={{ mt: .5 }} aria-label="Opens in a new tab" />
-          </ListItemButton>
-        </ListItem>
+        <Box component="li" key={document.file} sx={{ py: 1.5, borderBottom: 1, borderColor: "divider", display: "flex", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 1 }}>
+          <Link href={`/documents/${document.file}`} target="_blank" rel="noopener noreferrer" aria-label={`${document.title}, PDF, ${document.date}, opens in a new tab`}>{document.title} (PDF)</Link>
+          <Typography component="time" dateTime={document.date} variant="body2" color="text.secondary">{document.date}</Typography>
+        </Box>
       ))}
-    </List>
-    <Box component="section" aria-labelledby="observing-plan-title" sx={{ mb: 4 }}>
-      <Typography id="observing-plan-title" component="h2" variant="h5" gutterBottom>Mission observing plan</Typography>
-      <Link href="/documents/astro_aero_programme159.xlsx" target="_blank" rel="noopener noreferrer"
-        sx={{ display: "inline-flex", alignItems: "center", gap: 1, py: 1.5, mb: 1 }}>
-        Programme planning spreadsheet <Chip label="XLSX" size="small" variant="outlined" />
-        <OpenInNewIcon fontSize="small" aria-label="Opens in a new tab" />
-      </Link>
-      <Accordion disableGutters elevation={0} sx={{ border: 1, borderColor: "divider", borderRadius: "8px !important", "&::before": { display: "none" }, maxWidth: "75ch" }}>
-        <AccordionSummary expandIcon={<ExpandMoreIcon />} aria-controls="observing-plan-help" id="observing-plan-help-heading">
-          <Typography>How to read the observing plan</Typography>
-        </AccordionSummary>
-        <AccordionDetails id="observing-plan-help">
-          <Typography color="text.secondary">
-            Start with the <strong>Observing Plan</strong> tab. Columns B, R and S
-            show the date, mode and description. Pointing and instrument modes
-            vary by orbital region; comments explain non-standard settings.
-          </Typography>
-        </AccordionDetails>
-      </Accordion>
     </Box>
-    <Typography color="text.secondary" sx={{ maxWidth: "70ch" }}>
-      Looking for data rather than documentation? See the <Link component={RouterLink} to="/data_access">data access and product guide</Link> for
-      download options and product caveats.
-    </Typography>
-    <Typography sx={{ mt: 2 }}>
-      Working with an AI assistant? <Link component={RouterLink} to="/data_access/odin-mcp">Install, run and prompt Odin MCP</Link> to use cited research guidance and public data tools.
-    </Typography>
+    <Box component="section" aria-labelledby="observing-plan-title" sx={{ maxWidth: "75ch" }}>
+      <Typography id="observing-plan-title" component="h2" variant="h5" gutterBottom>Mission observing plan</Typography>
+      <Link href="/documents/astro_aero_programme159.xlsx" target="_blank" rel="noopener noreferrer" aria-label="Programme planning spreadsheet, XLSX, opens in a new tab">Programme planning spreadsheet (XLSX)</Link>
+      <Typography id="observing-plan-help" sx={{ mt: 1.5 }}><strong id="observing-plan-help-heading">How to read the plan.</strong> In the Observing Plan tab, columns B, R and S give the date, mode and description. Comments explain non-standard pointing and instrument settings.</Typography>
+    </Box>
   </Container>
 );

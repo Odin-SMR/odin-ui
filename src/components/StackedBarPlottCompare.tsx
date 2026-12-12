@@ -1,4 +1,7 @@
-import { Alert, Box } from "@mui/material";
+import { stringifyPilotJson } from "../odinApi/pilot";
+import { saveJson } from "./plots/scientificValues";
+import { formatCount } from "./plots/displayNumbers";
+import { Alert, Box, Button } from "@mui/material";
 import { useFrequencyModeData, type TimelineCount } from "../hooks/Level1Stats";
 import { FrequencyTimelinePlot } from "./StackedBarPlot";
 
@@ -13,8 +16,9 @@ export default function StackedBarPlotCompare({ year, level2 }: Props) {
       <Box sx={{ overflowX: "auto", mt: 2 }}><table>
         <caption>Available monthly Level 2 scan counts · {year}</caption>
         <thead><tr><th scope="col">Month</th>{modes.map(mode => <th scope="col" key={mode}>FM {mode}</th>)}</tr></thead>
-        <tbody>{level2.map(row => <tr key={row.group}><th scope="row">{row.group}</th>{modes.map(mode => <td key={mode}>{row[mode] ?? "Missing"}</td>)}</tr>)}</tbody>
-      </table></Box></>;
+        <tbody>{level2.map(row => <tr key={row.group}><th scope="row">{row.group}</th>{modes.map(mode => <td key={mode}>{formatCount(row[mode])}</td>)}</tr>)}</tbody>
+      </table></Box>
+      <Button onClick={() => saveJson({ year, level2 }, `odin-level2-scan-counts-${year}.json`, stringifyPilotJson)}>Download Level 2 counts JSON</Button></>;
   }
   return <FrequencyTimelinePlot data={series} loading={loading} error={error} level2={level2} />;
 }

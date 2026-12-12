@@ -18,6 +18,9 @@ describe("Parquet documentation pages", () => {
     await mount("guide");
     expect(container.querySelectorAll("h1")).toHaveLength(1);
     expect(container.querySelector("h1")!.textContent).toBe("Analyze Odin-SMR Parquet data");
+    const contents = container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="On this page"] a');
+    expect(contents.length).toBeGreaterThan(1);
+    for (const link of contents) expect(container.querySelector(link.hash)?.textContent).toBe(link.textContent);
     const article = container.querySelector("article")!;
     expect(article.textContent).toContain("A LIMIT bounds output rows, not download bytes");
     expect(article.querySelector('a[href="/data_access#parquet-access"]')).not.toBeNull();
@@ -34,6 +37,9 @@ describe("Parquet documentation pages", () => {
     await mount("schema");
     expect(container.querySelectorAll("h1")).toHaveLength(1);
     expect(container.querySelector("h1")!.textContent).toBe("Odin Parquet schemas and scientific contracts");
+    const contents = container.querySelectorAll<HTMLAnchorElement>('nav[aria-label="On this page"] a');
+    expect(contents.length).toBeGreaterThan(1);
+    for (const link of contents) expect(container.querySelector(link.hash)?.textContent).toBe(link.textContent);
     const article = container.querySelector("article")!;
     expect(article.textContent).toContain("A Parquet physical type alone does not define scientific meaning");
     expect(article.querySelector('a[href="/data_access/parquet-guide"]')).not.toBeNull();
