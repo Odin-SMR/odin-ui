@@ -196,6 +196,7 @@ try {
   await annualChart().locator('[data-year-target="2023"]').focus();
   await page.keyboard.press("Enter");
   await page.waitForURL("**/level1/statistics/2023");
+  await settle();
   receipt.interactions.push("Annual bar click and keyboard year activation navigate directly to the chosen month comparison");
 
   const filterButton = page.getByRole("button", { name: "Frequency modes", exact: true });
@@ -241,6 +242,8 @@ try {
   assert.deepEqual(await visibleModes(monthlyChart()), ["1", "2"]);
   assert.ok((await measure()).width <= 390, "Selected modes fit on mobile");
   await page.getByRole("button", { name: "Clear comparison", exact: true }).click();
+  await page.waitForURL("**/level1/statistics");
+  await monthlyChart().waitFor({ state: "detached" });
   await annualBar.waitFor();
   assert.deepEqual(await visibleModes(annualChart()), ["1", "2"]);
   await filterButton.click();
