@@ -1,7 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import StackedBarPlot, { FrequencyTimelinePlot } from "./StackedBarPlot";
+import { FrequencyTimelinePlot } from "./StackedBarPlot";
 import StackedBarPlotCompare from "./StackedBarPlottCompare";
 import { useFrequencyModeData, type GroupedRow, type TotalResponse, type YearResponse } from "../hooks/Level1Stats";
 
@@ -11,7 +11,8 @@ let root: Root;
 const annual = (Data: TotalResponse["Data"]): TotalResponse => ({ Data, Years: [2015] });
 function TimelineView({ year = null, level2 = [] }: { year?: number | null; level2?: GroupedRow[] }) {
   const timeline = useFrequencyModeData(year);
-  return year === null ? <StackedBarPlot timeline={timeline} /> : <StackedBarPlotCompare timeline={timeline} level2={level2} />;
+  return <StackedBarPlotCompare timeline={timeline} distribution={{ key: String(year), rows: level2, loading: false, error: null,
+    data: level2.length ? { snapshot_id: "example", granularity: "month", modes: [1], rows: [] } : undefined }} />;
 }
 const render = async (element: ReactNode) => {
   await act(async () => { root.render(element); await new Promise((resolve) => setTimeout(resolve, 10)); });
@@ -115,6 +116,12 @@ describe("honest timeline visualization", () => {
     act(() => window.dispatchEvent(new Event("scroll")));
     expect(tooltipText()).toBeUndefined();
   });
+  it("prints exact integers in the count table including missing cells", async () => {
+    await render(<FrequencyTimelinePlot data={annual({ "1": [[2015, 9876543]], "2": [[2015, null]] })} error={null} loading={false} />);
+    act(() => Array.from(container.querySelectorAll("button")).find(button => button.textContent === "View count table")!.click());
+    const cells = Array.from(document.querySelectorAll("td"), cell => cell.textContent);
+    expect(cells).toContain("9,876,543"); expect(cells).toContain("Missing");
+  });
   it("does not attach frequency units to an unclassified mode", async () => {
     await render(<FrequencyTimelinePlot data={annual({ "0": [[2015, 1]] })} loading={false} error={null} />);
     hover(container.querySelector('[data-mode="0"]'));
@@ -135,8 +142,8 @@ describe("honest timeline visualization", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ Year: 2015, Months: [1], Data: {} }))));
     await render(<TimelineView year={2015} level2={[{ group: 1, "1": 7, "2": null }]} />);
     expect(container.textContent).toContain("unverified S3 snapshot");
-    expect(container.querySelector("caption")?.textContent).toContain("Level 2 scan counts");
-    expect(Array.from(container.querySelectorAll("td"), cell => cell.textContent)).toEqual(["7", "Missing"]);
+    expect(container.querySelector('[data-level="2"][data-count="7"]')).not.toBeNull();
+    expect(container.querySelector('[data-level="1"][data-count-state="missing"]')).not.toBeNull();
   });
   it.each([
     { name: "duplicate annual axes", year: null, response: { Years: [2015, 2015], Data: { "1": [[2015, 10]] } } },
@@ -149,7 +156,7 @@ describe("honest timeline visualization", () => {
   ])("the hook renders unavailable for $name without plotting discarded or ambiguous values", async ({ year, response }) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(response))));
     await render(<TimelineView year={year} />);
-    expect(container.textContent).toContain("Statistics unavailable: Statistics returned an unsupported timeline format.");
+    expect(container.textContent).toContain("Level 1 statistics unavailable: Statistics returned an unsupported timeline format.");
     expect(container.querySelector('svg[aria-label*="frequency-mode timeline"]')).toBeNull();
     expect(container.querySelector('[data-count-state]')).toBeNull();
   });

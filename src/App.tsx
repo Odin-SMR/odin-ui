@@ -135,7 +135,7 @@ function SiteLayout() {
           <Route path="/explore" element={<Explore />} />
           <Route path="/news" element={<News />} />
           <Route path="/documentation" element={<Documents />} />
-          <Route path="/level1/statistics/:year?" element={<Level1 />} />
+          <Route path="/level1/statistics/:year?/:month?" element={<Level1 />} />
           <Route path="/level1/calendar" element={<CalendarView />} />
           <Route path="/level2/calendar" element={<L2Calendar />} />
           <Route path="/level2/calendar/:year/:month" element={<L2Calendar />} />
