@@ -260,8 +260,8 @@ try {
   assert.deepEqual(await visibleModes(monthlyChart()), ["2"]);
   assert.deepEqual(await visibleModes(annualChart()), ["2"]);
   assert.equal(await monthBar.getAttribute("data-count"), "325");
-  const tableButton = page.getByRole("button", { name: "View count table", exact: true });
-  await tableButton.first().click();
+  const monthPanel = page.locator(".MuiPaper-root").filter({ has: monthlyChart() });
+  await monthPanel.getByRole("button", { name: "View count table", exact: true }).click();
   const table = page.getByRole("table", { name: "Frequency mode counts" });
   const tableModes = await table.locator("tbody tr td:nth-child(2)").allTextContents();
   assert.deepEqual(tableModes, months.map(() => "2"));
@@ -289,6 +289,112 @@ try {
   await annualBar.waitFor();
   assert.deepEqual(await visibleModes(annualChart()), ["1", "2", "null"]);
   receipt.interactions.push("Mode filtering rescales counts, follows year navigation, supports keyboard and mobile multi-selection, and resets to all modes");
+
+  async function checkPanelOrder(granularities, width) {
+    const charts = await page.locator("svg[data-granularity]").evaluateAll(elements => elements.map(chart => {
+      const { left, right, top, bottom } = (chart.closest(".MuiPaper-root") ?? chart).getBoundingClientRect();
+      return { level: chart.getAttribute("data-granularity"), left, right, top, bottom };
+    }));
+    assert.deepEqual(charts.map(chart => chart.level), granularities, "DOM reading order");
+    for (let index = 1; index < charts.length; index++) {
+      const previous = charts[index - 1], current = charts[index];
+      const nextRow = previous.bottom <= current.top + 1;
+      const sameRow = Math.abs(previous.top - current.top) <= 1 && previous.right <= current.left + 1;
+      assert.ok(nextRow || (width >= 1200 && sameRow), `Unexpected visual order at ${width}px: ${JSON.stringify(charts)}`);
+    }
+  }
+
+  async function checkSelectedCounts(chart, group, l1, l2) {
+    for (const [level, count] of [[1, l1], [2, l2]]) {
+      await chart.locator(`[data-mode="2"][data-level="${level}"][data-group="${group}"][data-count="${count}"]`).waitFor();
+    }
+    assert.deepEqual(await visibleModes(chart), ["2"], "Every rendered mark matches the Explore filter");
+  }
+
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${origin}/explore`);
+    await annualChart().locator('[data-mode="1"][data-level="2"]').first().waitFor();
+    await filterButton.click();
+    await picker.getByRole("button", { name: "Clear all", exact: true }).click();
+    await picker.getByRole("checkbox", { name: "FM 2", exact: true }).check();
+    await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+    await checkSelectedCounts(annualChart(), 2023, 8000, 3500);
+
+    await annualChart().locator('[data-year-target="2023"]').press("Enter");
+    await page.waitForURL(url => url.pathname === "/level1/statistics/2023");
+    await page.locator("#statistics-monthly:focus").waitFor();
+    await checkSelectedCounts(annualChart(), 2023, 8000, 3500);
+    await checkSelectedCounts(monthlyChart(), 1, 650, 325);
+    await checkPanelOrder(["year", "month"], width);
+
+    await monthlyChart().locator('[data-month-target="1"]').press("Enter");
+    await page.waitForURL(url => url.pathname === "/level1/statistics/2023/1");
+    await page.locator("#statistics-daily:focus").waitFor();
+    await checkSelectedCounts(annualChart(), 2023, 8000, 3500);
+    await checkSelectedCounts(monthlyChart(), 1, 650, 325);
+    await checkSelectedCounts(dailyChart(), 1, 2, 325);
+    await checkPanelOrder(["year", "month", "day"], width);
+
+    await page.goBack();
+    await page.waitForURL(url => url.pathname === "/level1/statistics/2023");
+    await checkSelectedCounts(monthlyChart(), 1, 650, 325);
+    await page.goBack();
+    await page.waitForURL(url => url.pathname === "/explore");
+    await checkSelectedCounts(annualChart(), 2023, 8000, 3500);
+    await filterButton.click();
+    assert.deepEqual(await picker.getByRole("checkbox", { checked: true }).evaluateAll(inputs =>
+      inputs.map(input => input.labels[0].textContent.trim())), ["FM 2"]);
+    await picker.getByRole("button", { name: "Select all", exact: true }).click();
+    await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+    receipt.interactions.push(`Explore FM 2 selection, exact L1/L2 counts, annual → monthly → daily order and Back verified at ${width}px`);
+  }
+
+  // On a phone the annual plot sits above the drill-down target. Hold both
+  // annual responses on the second visit so the month renders before that plot.
+  await page.setViewportSize({ width: 390, height: 900 });
+  const isAnnual = url => url.origin === origin && !url.searchParams.has("year") &&
+    ["/api/distribution", "/rest_api/v5/statistics/freqmode/timeline/"].includes(url.pathname);
+  const expandedAnnual = { Years: [2023], Data: Object.fromEntries(allFixtureModes.map(mode => [mode, [[2023, mode]]])) };
+  const annualGate = Promise.withResolvers();
+  let holdAnnual = false;
+  await page.route(isAnnual, async route => {
+    if (holdAnnual) await annualGate.promise;
+    if (new URL(route.request().url()).pathname === "/api/distribution") {
+      return route.fulfill({ json: { snapshot_id: "fixture-counts", granularity: "year", modes: allFixtureModes,
+        rows: allFixtureModes.map(freqmode => ({ period: "2023-01-01", freqmode, count: freqmode })) } });
+    }
+    return route.fulfill({ headers: statisticsHeaders, json: expandedAnnual });
+  });
+  try {
+    await page.goto(`${origin}/explore`);
+    await annualChart().locator('[data-level="2"][data-mode="121"][data-count="121"]').waitFor();
+    holdAnnual = true;
+    const repeatedRequests = ["/api/distribution", "/rest_api/v5/statistics/freqmode/timeline/"].map(path =>
+      page.waitForRequest(request => {
+        const url = new URL(request.url());
+        return isAnnual(url) && url.pathname === path;
+      }));
+    await Promise.all([...repeatedRequests, annualChart().locator('[data-year-target="2023"]').press("Enter")]);
+    await page.waitForURL(url => url.pathname === "/level1/statistics/2023");
+    await monthlyChart().locator('[data-group="1"][data-level="1"][data-mode="2"][data-count="650"]').waitFor();
+    await monthlyChart().locator('[data-group="1"][data-level="2"][data-mode="2"][data-count="325"]').waitFor();
+    assert.equal(await annualChart().count(), 0, "Both annual responses remain gated until the month is populated");
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    annualGate.resolve();
+    await annualChart().locator('[data-level="1"][data-mode="121"][data-count="121"]').waitFor();
+    await annualChart().locator('[data-level="2"][data-mode="121"][data-count="121"]').waitFor();
+    await page.locator("#statistics-monthly:focus").waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.ok(await page.locator("#statistics-monthly").evaluate(heading => {
+      const rect = heading.getBoundingClientRect();
+      return document.activeElement === heading && rect.top >= -1 && rect.bottom <= innerHeight + 1;
+    }), "The focused monthly heading stays inside the phone viewport after the late annual chart appears");
+    receipt.interactions.push("Late annual counts on a phone keep the focused monthly heading in view");
+  } finally {
+    annualGate.resolve();
+    await page.unroute(isAnnual);
+  }
 
   // FM 113 is missing from the annual fixture, and FM 25 has no records in either fixture.
   const annualModes = [1, 2, 8, 13, 14, 17, 19, 21, 22, 24, 29, 119];

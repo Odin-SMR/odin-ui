@@ -5,8 +5,9 @@ import { PageIntro } from "./PageIntro";
 import StackedBarPlotCompare from "./StackedBarPlottCompare";
 import { useLevel2Stats } from "../hooks/Level2Stats";
 import { useFrequencyModeData } from "../hooks/Level1Stats";
+import StatisticsModeFilter, { type FrequencyModeSelection } from "./StatisticsModeFilter";
 
-export default function Explore() {
+export default function Explore({ selectedModes, onModeChange }: FrequencyModeSelection) {
   const navigate = useNavigate();
   const annual = useFrequencyModeData(null);
   const distribution = useLevel2Stats(null);
@@ -30,7 +31,8 @@ export default function Explore() {
       <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
         Compare stored Level 1 scan counts with distinct scans that have a published Level 2 retrieval by frequency mode. Select a year to see months.
       </Typography>
-      <StackedBarPlotCompare timeline={annual} distribution={distribution} updateYear={year => navigate(`/level1/statistics/${year}`)} />
+      <StatisticsModeFilter panels={[{ timeline: annual, distribution }]} selectedModes={selectedModes} onModeChange={onModeChange} />
+      <StackedBarPlotCompare selectedModes={selectedModes} timeline={annual} distribution={distribution} updateYear={year => navigate(`/level1/statistics/${year}`, { state: { focusTarget: "statistics-monthly" } })} />
     </Box>
     <Link component={RouterLink} to="/instrument#smr-diagram-title" sx={{ display: "inline-block", mt: 2 }}>Diagram of how SMR spectra become profiles →</Link>
   </Container>;

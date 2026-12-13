@@ -12,7 +12,7 @@ vi.mock("./StackedBarPlottCompare", () => ({ default: ({ distribution, updateYea
 }) => <><pre>{JSON.stringify(distribution)}</pre>{updateYear && <button onClick={() => updateYear(2015)}>Select 2015</button>}
   {updateMonth && <button onClick={() => updateMonth(2)}>Select February</button>}</> }));
 let container: HTMLDivElement, root: Root;
-const mount = async () => { await act(async () => { root.render(<Level1 />); }); };
+const mount = async () => { await act(async () => { root.render(<Level1 selectedModes={null} onModeChange={vi.fn()} />); }); };
 const request = ({ queries }: { queries: { year?: number; month?: number } }) => Promise.resolve({
   snapshot_id: "test", granularity: queries.month ? "day" : queries.year ? "month" : "year", modes: [1], rows: [],
 });
@@ -28,15 +28,28 @@ describe("statistics drilldown", () => {
     await mount(); expect(client.request).toHaveBeenCalledTimes(1);
     expect(client.request.mock.calls[0][0].queries).toEqual({ year: undefined, month: undefined });
     act(() => Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Select 2015")!.click());
-    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics/2015");
+    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics/2015", { state: { focusTarget: "statistics-monthly" } });
     client.year = "2015"; await mount(); expect(client.request).toHaveBeenCalledTimes(2);
     act(() => Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Select February")!.click());
-    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics/2015/2");
+    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics/2015/2", { state: { focusTarget: "statistics-daily" } });
     client.month = "02"; await mount(); expect(client.request).toHaveBeenCalledTimes(3);
     expect(client.request.mock.calls[2][0].queries).toEqual({ year: 2015, month: 2 });
     expect(container.textContent).toContain("2015-02 daily distribution"); expect(container.querySelectorAll("pre")).toHaveLength(3);
+    expect([...container.querySelectorAll("h2")].map(heading => heading.textContent)).toEqual([
+      "Annual distribution", "2015 monthly distribution vs. L2", "2015-02 daily distribution vs. L2",
+    ]);
     client.year = undefined; client.month = undefined; await mount();
     expect(container.querySelectorAll("pre")).toHaveLength(1); expect(client.request).toHaveBeenCalledTimes(3);
+  });
+  it("defers monthly heading focus until the annual data above it have finished loading", async () => {
+    client.year = "2015";
+    let resolveAnnual!: (response: Awaited<ReturnType<typeof request>>) => void;
+    client.request.mockImplementation(options => options.queries.year ? request(options) : new Promise(resolve => { resolveAnnual = resolve; }));
+    await mount();
+    const heading = container.querySelector("#statistics-monthly")!;
+    expect(heading.hasAttribute("data-focus-pending")).toBe(true);
+    await act(async () => resolveAnnual(await request({ queries: {} })));
+    expect(heading.hasAttribute("data-focus-pending")).toBe(false);
   });
   it("loads a directly opened daily view using the verified Level 1 release", async () => {
     client.year = "2016"; client.month = "02";

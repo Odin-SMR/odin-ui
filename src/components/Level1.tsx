@@ -4,16 +4,15 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useLevel2Stats } from "../hooks/Level2Stats";
 import { monthId, useFrequencyModeData, type TimelineRequest } from "../hooks/Level1Stats";
 import StackedBarPlotCompare from "./StackedBarPlottCompare";
-import StatisticsModeFilter from "./StatisticsModeFilter";
+import StatisticsModeFilter, { type FrequencyModeSelection } from "./StatisticsModeFilter";
 
-export function Level1() {
+export function Level1({ selectedModes, onModeChange }: FrequencyModeSelection) {
   const params = useParams<{ year: string; month: string }>();
   const navigate = useNavigate();
   const validYear = /^\d{1,4}$/.test(params.year ?? "") && Number(params.year) >= 1;
   const validMonth = /^\d{1,2}$/.test(params.month ?? "") && Number(params.month) >= 1 && Number(params.month) <= 12;
   const year = validYear ? Number(params.year) : null;
   const month = year !== null && validMonth ? Number(params.month) : null;
-  const [selectedModes, setSelectedModes] = useState<string[] | null>(null);
   const l1Pin = useRef<NonNullable<TimelineRequest["snapshot"]> | null>(null);
   const l2Pin = useRef<string | null>(null);
   const annual = useFrequencyModeData(null, true, null, l1Pin);
@@ -24,29 +23,26 @@ export function Level1() {
   const waitingForSnapshot = !annual.snapshot && !monthly.snapshot && (annual.loading || monthly.loading);
   const daily = useFrequencyModeData(year, month !== null && !waitingForSnapshot, month, l1Pin);
   const dailyL2 = useLevel2Stats(year, month, month !== null, l2Pin);
-  const chooseYear = (next: number) => navigate(`/level1/statistics/${next}`);
-  const chooseMonth = (next: number) => navigate(`/level1/statistics/${year}/${next}`);
+  const chooseYear = (next: number) => navigate(`/level1/statistics/${next}`, { state: { focusTarget: "statistics-monthly" } });
+  const chooseMonth = (next: number) => navigate(`/level1/statistics/${year}/${next}`, { state: { focusTarget: "statistics-daily" } });
   const panels = [
-    ...(month !== null && year !== null ? [{ title: `${monthId(year, month)} daily distribution vs. L2`, timeline: waitingForSnapshot ? { ...daily, loading: true } : daily, distribution: dailyL2 }] : []),
-    ...(year !== null ? [{ title: `${year} monthly distribution vs. L2`, timeline: monthly, distribution: monthlyL2, updateMonth: chooseMonth }] : []),
-    { title: "Annual distribution", timeline: annual, distribution: annualL2, updateYear: chooseYear },
+    { id: "statistics-annual", title: "Annual distribution", timeline: annual, distribution: annualL2, updateYear: chooseYear },
+    ...(year !== null ? [{ id: "statistics-monthly", title: `${year} monthly distribution vs. L2`, timeline: monthly, distribution: monthlyL2, updateMonth: chooseMonth }] : []),
+    ...(month !== null && year !== null ? [{ id: "statistics-daily", title: `${monthId(year, month)} daily distribution vs. L2`, timeline: waitingForSnapshot ? { ...daily, loading: true } : daily, distribution: dailyL2 }] : []),
   ];
-  const modes = Array.from(new Set([
-    ...panels.flatMap(({ timeline, distribution }) => [...Object.keys(timeline.series.Data), ...(distribution.data?.modes.map(String) ?? [])]),
-    ...(selectedModes ?? []),
-  ])).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const firstLoadingPanel = panels.findIndex(panel => panel.timeline.loading || panel.distribution.loading);
   return <Grid container sx={{ p: { xs: 2, sm: 3, xl: 4 }, maxWidth: 1920, mx: "auto" }} spacing={2}>
     <Grid size={12}>
       <Typography component="h1" variant="h3">Measurement statistics</Typography>
       <Typography color="text.secondary" sx={{ mt: 1 }}>Compare stored Level 1 scan counts with distinct Level 2 scans that have a published retrieval, grouped by UTC date and frequency mode. Select a year to see months, then a month to see days.</Typography>
       <PeriodPicker key={`${year}/${month}`} year={year} month={month} chooseYear={chooseYear} chooseMonth={chooseMonth} clear={() => navigate("/level1/statistics")} />
-      <StatisticsModeFilter modes={modes} selected={selectedModes} onChange={setSelectedModes} />
+      <StatisticsModeFilter panels={panels} selectedModes={selectedModes} onModeChange={onModeChange} />
     </Grid>
     {params.year && !validYear && <Grid size={12}><Alert severity="warning">The requested comparison year is invalid. Enter a calendar year from 1 to 9999.</Alert></Grid>}
     {params.month && !validMonth && <Grid size={12}><Alert severity="warning">The requested comparison month is invalid. Choose a month from 1 to 12.</Alert></Grid>}
-    {panels.map(({ title, timeline, distribution, ...drill }) => <Grid key={title} size={{ xs: 12, lg: panels.length === 1 ? 12 : 6 }}>
+    {panels.map(({ id, title, timeline, distribution, ...drill }, index) => <Grid key={title} size={{ xs: 12, lg: panels.length === 1 || "Month" in timeline.series ? 12 : 6 }}>
       <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1}>
-        <Typography component="h2" variant="h6">{title}</Typography>
+        <Typography component="h2" id={id} tabIndex={-1} data-focus-pending={firstLoadingPanel >= 0 && firstLoadingPanel <= index ? "" : undefined} variant="h6">{title}</Typography>
         {"Month" in timeline.series && <Stack direction="row" sx={{ gap: 2, flexWrap: "wrap" }}>
           <Link href={`/level1/calendar?month=${monthId(timeline.series.Year, timeline.series.Month)}`}>Level 1 calendar for this month</Link>
           <Link href={`/level2/calendar/${timeline.series.Year}/${timeline.series.Month}`}>Level 2 calendar for this month</Link>

@@ -4,7 +4,7 @@ import {
   AppBar, Box, CircularProgress, Container, IconButton, Link as MuiLink, Tooltip, Typography,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { lazy, Suspense, useContext, useEffect, useRef } from "react";
+import { lazy, Suspense, useContext, useEffect, useRef, useState } from "react";
 import { BrowserRouter, Link, Route, Routes, useLocation } from "react-router-dom";
 import { Documents } from "./components/Documents";
 import Footer from "./components/Footer";
@@ -71,23 +71,38 @@ function RouteEffects() {
     if (!id) return;
     const scroll = () => {
       const target = document.getElementById(id);
-      if (!target) return false;
+      if (!target || target.hasAttribute("data-focus-pending")) return false;
       if (target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: "start" });
       return true;
     };
     if (scroll()) return;
-    // Lazy routes mount after the location change. Focus the requested section when it appears.
-    const observer = new MutationObserver(() => { if (scroll()) observer.disconnect(); });
-    observer.observe(document.getElementById("main-content")!, { childList: true, subtree: true });
-    const timer = window.setTimeout(() => observer.disconnect(), 10000);
-    return () => { observer.disconnect(); window.clearTimeout(timer); };
+    // A lazy route can mount before asynchronous charts above its anchor take their final height.
+    const listeners = new AbortController();
+    const observer = new MutationObserver(() => { if (scroll()) stop(); });
+    const timer = window.setTimeout(() => {
+      if (!document.getElementById(id)?.hasAttribute("data-focus-pending")) stop();
+    }, 10000);
+    function stop() {
+      observer.disconnect();
+      listeners.abort();
+      window.clearTimeout(timer);
+    }
+    observer.observe(document.getElementById("main-content")!, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ["data-focus-pending"],
+    });
+    // Once the user starts navigating or scrolling, they control focus and the viewport.
+    for (const event of ["pointerdown", "touchstart", "wheel", "keydown", "focusin"]) {
+      window.addEventListener(event, stop, { capture: true, passive: true, signal: listeners.signal });
+    }
+    return stop;
   }, [pathname, hash, key, focusTarget]);
   return null;
 }
 
 function SiteLayout() {
+  const [selectedModes, setSelectedModes] = useState<string[] | null>(null);
   const theme = useTheme();
   const colorMode = useContext(ColorModeContext);
   const { pathname } = useLocation();
@@ -132,10 +147,10 @@ function SiteLayout() {
           <Route path="/" element={<Home />} />
           <Route path="/mission" element={<Mission />} />
           <Route path="/instrument" element={<Instrument />} />
-          <Route path="/explore" element={<Explore />} />
+          <Route path="/explore" element={<Explore selectedModes={selectedModes} onModeChange={setSelectedModes} />} />
           <Route path="/news" element={<News />} />
           <Route path="/documentation" element={<Documents />} />
-          <Route path="/level1/statistics/:year?/:month?" element={<Level1 />} />
+          <Route path="/level1/statistics/:year?/:month?" element={<Level1 selectedModes={selectedModes} onModeChange={setSelectedModes} />} />
           <Route path="/level1/calendar" element={<CalendarView />} />
           <Route path="/level2/calendar" element={<L2Calendar />} />
           <Route path="/level2/calendar/:year/:month" element={<L2Calendar />} />

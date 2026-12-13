@@ -1,12 +1,12 @@
 import FilterListIcon from "@mui/icons-material/FilterList";
 import { Box, Button, Checkbox, FormControlLabel, Link, Stack, TextField, Typography } from "@mui/material";
-import { timelineModeInfo } from "../hooks/Level1Stats";
+import { timelineModeInfo, type TimelineRequest } from "../hooks/Level1Stats";
+import type { DistributionState } from "../hooks/Level2Stats";
 import { InspectMenu } from "./InspectMenu";
 
-type Props = {
-  modes: string[];
-  selected: string[] | null;
-  onChange: (selection: string[] | null) => void;
+export type FrequencyModeSelection = {
+  selectedModes: string[] | null;
+  onModeChange: (selection: string[] | null) => void;
 };
 
 const handbook = { title: "Level 1 ATBD, Tables A.1–A.2", href: "/documents/L1_ATBD.pdf#page=32" };
@@ -37,7 +37,13 @@ const presetGroups = [
 const presets = presetGroups.flatMap(group => group.presets);
 const label = (mode: string) => mode === "null" ? timelineModeInfo(mode).label : `FM ${mode}`;
 
-export default function StatisticsModeFilter({ modes, selected, onChange }: Props) {
+type Props = FrequencyModeSelection & { panels: { timeline: TimelineRequest; distribution: DistributionState }[] };
+
+export default function StatisticsModeFilter({ panels, selectedModes: selected, onModeChange: onChange }: Props) {
+  const modes = Array.from(new Set([
+    ...panels.flatMap(({ timeline, distribution }) => [...Object.keys(timeline.series.Data), ...(distribution.data?.modes.map(String) ?? [])]),
+    ...(selected ?? []),
+  ])).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const active = selected ?? modes;
   const preset = selected && presets.find(({ modes }) =>
     modes.length === selected.length && modes.every(mode => selected.includes(mode)));
