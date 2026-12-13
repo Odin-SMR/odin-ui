@@ -60,7 +60,10 @@ await context.route("**/*", async (route) => {
   else if (url.pathname === "/api/calendar") body = [{ day: "2015-01-11", freqmode: 1, count: 2 }];
   else if (url.pathname === "/api/scans") body = [{ scanid: 1000, lat: 30, lon: -10 }, { scanid: 1001, lat: 95, lon: 400 }];
   else if (url.pathname === "/api/products") body = products;
-  else if (url.pathname === "/api/stats") body = [];
+  else if (url.pathname === "/api/distribution") body = {
+    snapshot_id: "fixture-counts", granularity: url.searchParams.has("year") ? "month" : "year",
+    modes: [1], rows: [{ period: "2015-01-01", freqmode: 1, count: 2 }],
+  };
   else return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "No local fixture for this request" }) });
   return route.fulfill({ status: 200, headers: url.pathname.includes("/statistics/freqmode/timeline/") ? statisticsHeaders : {}, contentType: "application/json", body: JSON.stringify(body) });
 });
@@ -248,12 +251,14 @@ try {
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download counts JSON" }).click(),
   ]);
-  assert.deepEqual(JSON.parse(await readFile(await countsFile.path(), "utf8")), timeline);
+  const counts = JSON.parse(await readFile(await countsFile.path(), "utf8"));
+  assert.deepEqual(counts.level1, timeline);
+  assert.deepEqual(counts.level2.rows, [{ period: "2015-01-01", freqmode: 1, count: 2 }]);
   await page.getByRole("button", { name: "View 2015", exact: true }).first().click();
   await page.getByRole("heading", { name: "2015 monthly distribution vs. L2" }).waitFor();
   // The heading mounts before the nested comparison fetch begins. Verify the
   // loaded chart before leaving this route and cancelling its pending request.
-  await page.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"] [data-level="1"]').first().waitFor();
+  await page.locator('svg[data-granularity="month"] [data-level="1"]').first().waitFor();
   await settle();
   receipt.interactions.push("Count table → full-precision counts JSON → monthly comparison");
   await page.goto(origin + "/explore"); await settle();

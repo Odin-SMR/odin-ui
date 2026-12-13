@@ -2,7 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  timelineCount, timelineModeInfo, timelineStack, totalTimelineSchema, useFrequencyModeData, yearTimelineSchema,
+  dailyTimeline, timelineCount, timelineModeInfo, timelineStack, totalTimelineSchema, useFrequencyModeData, yearTimelineSchema,
 } from "./Level1Stats";
 
 describe("retained timeline count contract", () => {
@@ -124,5 +124,20 @@ describe("public mission timeline loading and failure behavior", () => {
     expect(fetch.mock.calls[1][0]).toBe("/rest_api/v5/statistics/freqmode/timeline/?year=2016");
     await act(async () => { resolveOld(new Response(JSON.stringify({ Year: 2015, Months: [1], Data: { "1": [[1, 999]] } }))); await Promise.resolve(); });
     expect(state().series.Year).toBe(2016); expect(state().series.Data["1"]).toEqual([[1, 7]]);
+  });
+});
+
+describe("daily calendar counts across backends", () => {
+  it("preserves signed per-day SQL SUM, all-null cells, absent cells and unspecified frequency modes", () => {
+    const rows = [
+      { Date: "2016-02-29", Backend: "AC1", FreqMode: 1, NumScan: 8 },
+      { Date: "2016-02-29", Backend: "AC2", FreqMode: 1, NumScan: -3 },
+      { Date: "2016-02-29", Backend: null, FreqMode: 1, NumScan: null },
+      { Date: "2016-02-01", Backend: null, FreqMode: null, NumScan: null },
+    ];
+    const series = dailyTimeline({ Data: rows, Type: "Calendar", Count: 4 }, 2016, 2);
+    expect(series.Days).toHaveLength(29); expect(timelineCount(series, 29, "1")).toBe(5);
+    expect(timelineCount(series, 1, "null")).toBeNull(); expect(timelineCount(series, 2, "null")).toBe(0);
+    expect(() => dailyTimeline({ Data: rows, Type: "Calendar", Count: 4 }, 2015, 2)).toThrow("outside the requested month");
   });
 });

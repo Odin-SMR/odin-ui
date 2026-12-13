@@ -1,49 +1,57 @@
-import { useEffect, useState } from "react";
-import { z } from "zod";
-import { FREQMODES } from "../definitions";
-import { createApiClient } from "../odinApi/cloud_client";
-import type { GroupedRow } from "./Level1Stats";
+import { useEffect, useState, type RefObject } from "react";
+import type { z } from "zod";
+import { createApiClient, type schemas } from "../odinApi/cloud_client";
+import { monthDays, type GroupedRow } from "./Level1Stats";
 
 const api = createApiClient("/api");
-const months = Array.from({ length: 12 }, (_, index) => index + 1);
-const exactInteger = z.number().int().refine(Number.isSafeInteger);
-const modeRows = z.array(z.object({ month: z.number().int().min(1).max(12), freqmode: exactInteger, count: exactInteger }).passthrough());
-type State = { year: number | null; rows: GroupedRow[]; loading: boolean; failedModes: number[]; error: string | null };
-const missingRows = (): GroupedRow[] => months.map((group) => ({ group, ...Object.fromEntries(FREQMODES.map((mode) => [String(mode), null])) }));
+export type Distribution = z.infer<typeof schemas.Distribution>;
+export type DistributionState = { key: string; data?: Distribution; rows: GroupedRow[]; loading: boolean; error: string | null };
 
-export function useLevel2Stats(year: number | null) {
-  const [state, setState] = useState<State>({ year, rows: [], loading: year !== null, failedModes: [], error: null });
+export function distributionRows(data: Distribution, year: number | null, month: number | null) {
+  const scale = year === null ? "year" : month === null ? "month" : "day";
+  const modes = new Set(data.modes);
+  if (!data.snapshot_id || data.granularity !== scale || modes.size !== data.modes.length || !data.modes.every(Number.isSafeInteger)) throw new Error("Unexpected Level 2 distribution scale or modes.");
+  const byGroup = new Map<number, GroupedRow>();
+  const days = year !== null && month !== null ? monthDays(year, month) : [];
+  for (const { period, freqmode, count } of data.rows) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(period) || !Number.isSafeInteger(count) || count < 0) throw new Error("Invalid Level 2 date or scan count.");
+    const [y, m, d] = period.split("-").map(Number);
+    const valid = scale === "year" ? y > 0 && m === 1 && d === 1
+      : scale === "month" ? y === year && m >= 1 && m <= 12 && d === 1
+      : y === year && m === month && days.includes(d);
+    if (!valid || !modes.has(freqmode)) throw new Error("Unexpected Level 2 distribution period or mode.");
+    const group = scale === "year" ? y : scale === "month" ? m : d;
+    const row = byGroup.get(group) ?? { group };
+    if (Object.prototype.hasOwnProperty.call(row, String(freqmode))) throw new Error("Duplicate Level 2 distribution count.");
+    row[String(freqmode)] = count;
+    byGroup.set(group, row);
+  }
+  return Array.from(byGroup.values()).sort((a, b) => a.group - b.group);
+}
+
+export function useLevel2Stats(year: number | null, month: number | null = null, enabled = true, pin?: RefObject<string | null>): DistributionState {
+  const key = `${year}/${month}`;
+  const [state, setState] = useState<DistributionState>({ key, rows: [], loading: enabled, error: null });
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
-    if (year === null) { setState({ year, rows: [], loading: false, failedModes: [], error: null }); return; }
-    if (!Number.isInteger(year) || year < 2000 || year > 2050) {
-      setState({ year, rows: missingRows(), loading: false, failedModes: [...FREQMODES], error: "Level 2 statistics support calendar years 2000–2050. Counts for this year are unavailable." }); return;
-    }
-    setState({ year, rows: [], loading: true, failedModes: [], error: null });
+    const initial = { key, rows: [], loading: true, error: null };
+    setState(initial);
     const load = async () => {
-      const results = await Promise.allSettled(FREQMODES.map(async (fm) => {
-        const response = await api.l2_stats_stats_get({ queries: { fm, year }, signal: controller.signal });
-        const parsed = modeRows.safeParse(response);
-        if (!parsed.success) throw new Error("Unsupported Level 2 statistics format.");
-        const seen = new Set<number>();
-        for (const row of parsed.data) {
-          if (row.freqmode !== fm || seen.has(row.month)) throw new Error("Unexpected or duplicate Level 2 statistics group.");
-          seen.add(row.month);
-        }
-        return parsed.data;
-      }));
-      if (controller.signal.aborted) return;
-      const rows = missingRows(), failedModes: number[] = [];
-      results.forEach((result, index) => {
-        const mode = FREQMODES[index];
-        if (result.status === "rejected") { failedModes.push(mode); return; }
-        for (const row of rows) row[String(mode)] = 0;
-        for (const record of result.value) rows[record.month - 1][String(mode)] = record.count;
-      });
-      setState({ year, rows, loading: false, failedModes, error: null });
+      try {
+        if (year !== null && (year < 2000 || year > 2050)) throw new Error("Level 2 distributions support years 2000–2050.");
+        const data = await api.l2_distribution_distribution_get({ queries: { year: year ?? undefined, month: month ?? undefined }, signal: controller.signal });
+        const rows = distributionRows(data, year, month);
+        if (controller.signal.aborted) return;
+        if (pin?.current && pin.current !== data.snapshot_id) throw new Error("The Level 2 snapshot changed. Reload the page to use the current release.");
+        if (pin) pin.current = data.snapshot_id;
+        setState({ key, data, rows, loading: false, error: null });
+      } catch (error) {
+        if (!controller.signal.aborted) setState({ ...initial, loading: false, error: error instanceof Error ? error.message : "The distribution request failed." });
+      }
     };
     void load();
     return () => controller.abort();
-  }, [year]);
-  return Object.is(state.year, year) ? state : { year, rows: [], loading: year !== null, failedModes: [], error: null } as State;
+  }, [year, month, enabled, pin, key]);
+  return state.key === key && enabled ? state : { key, rows: [], loading: enabled, error: null };
 }

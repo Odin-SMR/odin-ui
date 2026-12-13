@@ -2,12 +2,14 @@ import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import { Box, Container, Link, Typography } from "@mui/material";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { PageIntro } from "./PageIntro";
-import StackedBarPlot from "./StackedBarPlot";
+import StackedBarPlotCompare from "./StackedBarPlottCompare";
+import { useLevel2Stats } from "../hooks/Level2Stats";
 import { useFrequencyModeData } from "../hooks/Level1Stats";
 
 export default function Explore() {
   const navigate = useNavigate();
   const annual = useFrequencyModeData(null);
+  const distribution = useLevel2Stats(null);
   return <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
     <PageIntro title="Explore data">Choose an observation, then select a scan from its map or list.</PageIntro>
     <Box sx={{ display: "grid", gridTemplateColumns: { sm: "1fr 1fr" }, gap: { xs: 2, sm: 4 }, mb: 4 }}>
@@ -26,10 +28,9 @@ export default function Explore() {
     <Box component="section" aria-labelledby="coverage-title" sx={{ minWidth: 0, borderTop: 1, borderColor: "divider", pt: 3 }}>
       <Typography id="coverage-title" component="h2" variant="h4" gutterBottom>Observations by year</Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mb: 1 }}>
-        Counts show archived Level 1 scans by frequency mode. Select a year to see the monthly distribution.
-        Level 2 product coverage varies.
+        Compare stored Level 1 scan counts with distinct scans that have a published Level 2 retrieval by frequency mode. Select a year to see months.
       </Typography>
-      <StackedBarPlot timeline={annual} updateYear={year => navigate(`/level1/statistics/${year}`)} />
+      <StackedBarPlotCompare timeline={annual} distribution={distribution} updateYear={year => navigate(`/level1/statistics/${year}`)} />
     </Box>
     <Link component={RouterLink} to="/instrument#smr-diagram-title" sx={{ display: "inline-block", mt: 2 }}>Diagram of how SMR spectra become profiles →</Link>
   </Container>;

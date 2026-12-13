@@ -2,66 +2,61 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Level1 } from "./Level1";
+import type { DistributionState } from "../hooks/Level2Stats";
 
-const client = vi.hoisted(() => ({ request: vi.fn(), navigate: vi.fn(), year: undefined as string | undefined }));
-vi.mock("../odinApi/cloud_client", () => ({ createApiClient: () => ({ l2_stats_stats_get: client.request }) }));
-vi.mock("react-router-dom", () => ({ useParams: () => ({ year: client.year }), useNavigate: () => client.navigate }));
-vi.mock("./StackedBarPlot", () => ({ default: ({ updateYear }: { updateYear: (year: number) => void }) => <button onClick={() => updateYear(2015)}>Select 2015</button> }));
-vi.mock("./StackedBarPlottCompare", () => ({ default: ({ level2 }: { level2: unknown }) => <pre data-comparison="true">{JSON.stringify(level2)}</pre> }));
+const client = vi.hoisted(() => ({ request: vi.fn(), navigate: vi.fn(), year: undefined as string | undefined, month: undefined as string | undefined }));
+vi.mock("../odinApi/cloud_client", () => ({ createApiClient: () => ({ l2_distribution_distribution_get: client.request }) }));
+vi.mock("react-router-dom", () => ({ useParams: () => ({ year: client.year, month: client.month }), useNavigate: () => client.navigate }));
+vi.mock("./StackedBarPlottCompare", () => ({ default: ({ distribution, updateYear, updateMonth }: {
+  distribution: DistributionState; updateYear?: (year: number) => void; updateMonth?: (month: number) => void;
+}) => <><pre>{JSON.stringify(distribution)}</pre>{updateYear && <button onClick={() => updateYear(2015)}>Select 2015</button>}
+  {updateMonth && <button onClick={() => updateMonth(2)}>Select February</button>}</> }));
 let container: HTMLDivElement, root: Root;
-const mount = async () => { await act(async () => { root.render(<Level1 />); await new Promise((resolve) => setTimeout(resolve, 10)); }); };
-beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 }))); client.request.mockReset(); client.navigate.mockReset(); client.year = "2015"; container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
+const mount = async () => { await act(async () => { root.render(<Level1 />); }); };
+const request = ({ queries }: { queries: { year?: number; month?: number } }) => Promise.resolve({
+  snapshot_id: "test", granularity: queries.month ? "day" : queries.year ? "month" : "year", modes: [1], rows: [],
+});
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(new Response(null, { status: 503 }))));
+  client.request.mockReset().mockImplementation(request); client.navigate.mockReset(); client.year = undefined; client.month = undefined;
+  container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
+});
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
-
-describe("existing Level1 caller preserves Level2 failure information", () => {
-  it("does not issue L2 requests until a comparison year is selected", async () => {
-    client.year = undefined; await mount(); expect(client.request).not.toHaveBeenCalled(); expect(container.querySelector("pre")).toBeNull();
+describe("statistics drilldown", () => {
+  it("adds one distribution request per opened scale and retains the parent results during navigation", async () => {
+    await mount(); expect(client.request).toHaveBeenCalledTimes(1);
+    expect(client.request.mock.calls[0][0].queries).toEqual({ year: undefined, month: undefined });
+    act(() => Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Select 2015")!.click());
+    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics/2015");
+    client.year = "2015"; await mount(); expect(client.request).toHaveBeenCalledTimes(2);
+    act(() => Array.from(container.querySelectorAll("button")).find(b => b.textContent === "Select February")!.click());
+    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics/2015/2");
+    client.month = "02"; await mount(); expect(client.request).toHaveBeenCalledTimes(3);
+    expect(client.request.mock.calls[2][0].queries).toEqual({ year: 2015, month: 2 });
+    expect(container.textContent).toContain("2015-02 daily distribution"); expect(container.querySelectorAll("pre")).toHaveLength(3);
+    client.year = undefined; client.month = undefined; await mount();
+    expect(container.querySelectorAll("pre")).toHaveLength(1); expect(client.request).toHaveBeenCalledTimes(3);
   });
-  it("shows loading without rendering comparison zeros", async () => {
-    client.request.mockImplementation(() => new Promise(() => {})); await mount();
-    expect(container.textContent).toContain("Loading Level 2 comparison statistics"); expect(container.querySelector("pre")).toBeNull();
-  });
-  it("shows all-failed counts as missing with a visible warning", async () => {
-    client.request.mockRejectedValue(new Error("Failed")); await mount();
-    expect(container.textContent).toContain("Their counts remain missing and have not been replaced with zero");
-    const rows = JSON.parse(container.querySelector("pre")!.textContent!);
-    expect(rows[0]["1"]).toBeNull(); expect(rows[0]["2"]).toBeNull();
-  });
-  it("preserves failed and successful-empty modes distinctly in a partial comparison", async () => {
-    client.request.mockImplementation(({ queries: { fm } }: { queries: { fm: number } }) => fm === 1 ? Promise.reject(new Error("Failed")) : Promise.resolve([]));
-    await mount(); expect(container.textContent).toContain("unavailable for frequency modes 1.");
-    const rows = JSON.parse(container.querySelector("pre")!.textContent!);
-    expect(rows[0]["1"]).toBeNull(); expect(rows[0]["2"]).toBe(0);
-  });
-  it("successful empty COUNT responses supply zeros without an unavailable warning", async () => {
-    client.request.mockResolvedValue([]); await mount();
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(JSON.parse(container.querySelector("pre")!.textContent!)[0]["1"]).toBe(0);
-  });
-  it("resets comparison state when the route year changes or returns to annual coverage", async () => {
-    client.request.mockResolvedValue([]);
+  it("loads a directly opened daily view using the verified Level 1 release", async () => {
+    client.year = "2016"; client.month = "02";
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => {
+      calls.push(path);
+      const calendar = path.includes("period_info");
+      const data = calendar ? { Type: "PeriodInfo", Count: 0, Data: [] }
+        : path.includes("?year=") ? { Year: 2016, Months: [2], Data: {} } : { Years: [2016], Data: {} };
+      return new Response(JSON.stringify(data), { headers: {
+        "X-Odin-Source": calendar ? "s3-measurements-cache" : "s3-statistics",
+        "X-Odin-Release": "published-l1", "X-Odin-Statistics-Manifest-SHA256": "a".repeat(64),
+      } });
+    }));
     await mount();
-    expect(container.textContent).toContain("2015 monthly distribution");
-    client.year = "2018"; await mount();
-    expect(container.textContent).toContain("2018 monthly distribution");
-    expect(container.textContent).not.toContain("2015 monthly distribution");
-    const calls = client.request.mock.calls.length;
-    client.year = undefined; await mount();
-    expect(container.querySelector("pre")).toBeNull();
-    expect(client.request).toHaveBeenCalledTimes(calls);
+    expect(calls.filter(path => path.includes("period_info"))).toEqual(["/rest_api/v5/period_info/2016/02/01/?length=29&release_id=published-l1"]);
   });
-  it("puts the selected year in the route so history and deep links retain the comparison", async () => {
-    client.year = undefined; await mount();
-    act(() => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Select 2015")!.click());
-    expect(client.navigate).toHaveBeenCalledWith("/level1/statistics/2015");
-    expect(client.request).not.toHaveBeenCalled();
-    client.year = "2015"; client.request.mockResolvedValue([]); await mount();
-    act(() => Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Clear comparison")!.click());
-    expect(client.navigate).toHaveBeenLastCalledWith("/level1/statistics");
-  });
-  it("does not silently parse a malformed route year as a valid observation year", async () => {
-    client.year = "2015invalid"; await mount();
-    expect(client.request).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("requested comparison year is invalid");
+  it("rejects malformed drilldowns without issuing a request for the invalid period", async () => {
+    client.year = "2015invalid"; client.month = "13"; await mount();
+    expect(client.request).toHaveBeenCalledTimes(1); expect(container.textContent).toContain("requested comparison year is invalid");
+    expect(container.textContent).toContain("requested comparison month is invalid");
   });
 });

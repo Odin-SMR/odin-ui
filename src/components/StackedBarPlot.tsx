@@ -1,6 +1,8 @@
 import { stringifyPilotJson } from "../odinApi/pilot";
 import { saveJson } from "./plots/scientificValues";
 import { formatCount, formatMeasurement } from "./plots/displayNumbers";
+import { l1ScanUrl, scanBackend } from "./scanNavigation";
+import type { DistributionState } from "../hooks/Level2Stats";
 import { InspectMenu } from "./InspectMenu";
 import { Link, MenuItem, Popper, Stack, TextField } from "@mui/material";
 import { AxisBottom, AxisLeft } from "@visx/axis";
@@ -25,23 +27,26 @@ import { useTheme } from "@mui/material/styles";
 import { useEffect, useId, useState, type MouseEvent } from "react";
 import {
   timelineCount, timelineGroups, timelineModeInfo, timelineModeKeys, timelineStack,
-  type GroupedRow, type TimelineCount, type TimelineRequest, type TimelineResponse,
+  monthId, type GroupedRow, type TimelineCount, type TimelineRequest, type TimelineResponse,
 } from "../hooks/Level1Stats";
 
 type PlotProps = {
   data: TimelineResponse; loading: boolean; error: string | null;
-  updateYear?: (year: number) => void; level2?: GroupedRow[]; selectedModes?: string[] | null;
+  updateYear?: (year: number) => void; updateMonth?: (month: number) => void; level2?: GroupedRow[];
+  distribution?: DistributionState; timeline?: TimelineRequest; selectedModes?: string[] | null;
 };
 type TooltipData = {
   group: number; key: string; valueL1: TimelineCount; valueL2: TimelineCount; ratio: number | null;
   level: number; source: "pointer" | "focus"; anchor: { getBoundingClientRect: () => DOMRect; contextElement: Element };
 };
 const axisCountFormat = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 4 });
+const exactCounts = new Intl.NumberFormat("en-US");
+const tableCount = (value: TimelineCount) => value === null ? "Missing" : exactCounts.format(value);
 const showBand = (band: string) => band.replace(/\d+(?:\.\d+)?/g, value => formatMeasurement(Number(value)));
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** Shared rendering keeps annual and comparison timelines on the same count contract. */
-export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2, selectedModes }: PlotProps) {
+export function FrequencyTimelinePlot({ data, loading, error, updateYear, updateMonth, level2, distribution, timeline, selectedModes }: PlotProps) {
   const theme = useTheme();
   const { parentRef, width } = useParentSize();
   const [tableOpen, setTableOpen] = useState(false);
@@ -67,17 +72,20 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
       window.removeEventListener("keydown", dismissOnEscape);
     };
   }, []);
-  const groups = timelineGroups(data);
+  const declaredGroups = timelineGroups(data);
+  const knownPeriods = new Set(declaredGroups);
+  const groups = distribution ? [...new Set([...declaredGroups, ...distribution.rows.map(row => row.group)])].sort((a, b) => a - b) : declaredGroups;
   const visible = (key: string) => selectedModes?.includes(key) ?? true;
   const keys = Object.keys(data.Data).filter(visible);
   const compare = level2 !== undefined;
-  const legendKeys = compare ? timelineModeKeys(data, level2).filter(visible) : keys;
-  const getL1 = (group: number, key: string) => timelineCount(data, group, key);
+  const legendKeys = compare ? Array.from(new Set([...timelineModeKeys(data, level2), ...(distribution?.data?.modes.map(String) ?? [])])).filter(visible) : keys;
+  const getL1 = (group: number, key: string) => timeline && (timeline.error || timeline.loading || !knownPeriods.has(group)) ? null : timelineCount(data, group, key);
   const getL2 = (group: number, key: string): TimelineCount => {
     const row = level2?.find((entry) => entry.group === group);
-    return row?.[key] ?? null;
+    if (row && Object.prototype.hasOwnProperty.call(row, key)) return row[key];
+    return distribution?.data?.modes.some(fm => String(fm) === key) ? 0 : null;
   };
-  const l1 = timelineStack(groups, keys, getL1);
+  const l1 = timelineStack(groups, distribution ? legendKeys : keys, getL1);
   const l2 = compare ? timelineStack(groups, legendKeys, getL2) : null;
   const countMissing = l1.missing.length + (l2?.missing.length ?? 0);
   // Only the plotting viewport has a bounded height. Text and controls stay in
@@ -93,13 +101,15 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   const barWidth = (xScale.bandwidth() - pairGap) / (compare ? 2 : 1);
   const domain: [number, number] = [Math.min(l1.domain[0], l2?.domain[0] ?? 0), Math.max(l1.domain[1], l2?.domain[1] ?? 0)];
   const yScale = scaleLinear<number>({ domain, nice: 5, range: [Math.max(0, height - margin.top - margin.bottom), 0] });
-  const periodLabel = "Years" in data ? "Year" : "Month";
+  const periodLabel = "Years" in data ? "Year" : "Months" in data ? "Month" : "Day";
+  const granularity = periodLabel.toLowerCase();
+  const nextLevel = periodLabel === "Year" ? "monthly" : "daily";
   const tickBudget = Math.max(2, Math.floor((width - margin.left - margin.right) / 48));
   const monthStep = tickBudget >= 6 ? 2 : tickBudget >= 4 ? 3 : 6;
   const periodTicks = groups.length <= tickBudget ? groups : periodLabel === "Month"
     ? groups.filter(month => (month - 1) % monthStep === 0)
     : scaleLinear({ domain: [Math.min(...groups), Math.max(...groups)] }).ticks(tickBudget).filter(year => groups.includes(year));
-  const periodTitle = (group: number) => "Years" in data ? String(group) : `${monthNames[group - 1]} ${data.Year}`;
+  const periodTitle = (group: number) => "Years" in data ? String(group) : "Months" in data ? `${monthNames[group - 1]} ${data.Year}` : `${monthId(data.Year, data.Month)}-${String(group).padStart(2, "0")}`;
   const show = (group: number, key: string, level: number, trigger: SVGElement, event?: MouseEvent<SVGElement>) => {
     const valueL1 = getL1(group, key), valueL2 = getL2(group, key);
     const ratio = valueL1 !== null && valueL1 > 0 && valueL2 !== null ? valueL2 / valueL1 : null;
@@ -112,41 +122,52 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   const leave = () => setTooltipData(undefined);
   const leavePointer = () => setTooltipData((current) => current?.source === "focus" ? current : undefined);
   const drillYear = "Years" in data ? updateYear : undefined;
+  const drillPeriod = drillYear ?? ("Months" in data ? updateMonth : undefined);
   const activate = (group: number, key: string, trigger: SVGElement) => {
     leave();
     if (drillYear) { drillYear(group); return; }
     trigger.focus(); setPinned({ group, key }); setInspectOpen(true);
   };
-  const inspected = pinned ?? { group: groups[0], key: legendKeys[0] };
+  const inspected = pinned && groups.includes(pinned.group) && legendKeys.includes(pinned.key) ? pinned : { group: groups[0], key: legendKeys[0] };
+  const date = "Days" in data && inspected.group ? periodTitle(inspected.group) : null;
+  const backends = date ? [...new Set(timeline?.calendar?.Data.filter(row => row.Date === date && String(row.FreqMode) === inspected.key)
+    .map(row => scanBackend(row.Backend?.trimEnd() ?? null)).filter((backend): backend is string => !!backend))] : [];
+  const scanMode = /^\d+$/.test(inspected.key) ? Number(inspected.key) : null;
   const inspectedL1 = getL1(inspected.group, inspected.key), inspectedL2 = getL2(inspected.group, inspected.key);
   const inspectedRatio = inspectedL1 !== null && inspectedL1 > 0 && inspectedL2 !== null ? inspectedL2 / inspectedL1 : null;
   const boxStyle = { width: "100%", position: "relative" } as const;
   // Measure the available width on an empty block. The legend and controls can
   // wrap after the bars render without resizing the element we observe.
   const widthMeasure = <div ref={parentRef} aria-hidden="true" />;
+  const downloadCounts = <Button onClick={() => saveJson(distribution && timeline ? {
+          level1: timeline.error || timeline.loading ? null : timeline.series,
+          level1_snapshot: timeline.snapshot ?? null, level1_calendar: timeline.calendar,
+          level2: distribution.data ?? null, availability: { level1: timeline.error ?? (timeline.loading ? "loading" : "available"), level2: distribution.error ?? (distribution.loading ? "loading" : "available") },
+        } : compare ? { level1: data, level2 } : data,
+          `odin-scan-counts-${"Years" in data ? "annual" : "Days" in data ? monthId(data.Year, data.Month) : data.Year}.json`, stringifyPilotJson)}>Download counts JSON{selectedModes && " (all modes)"}</Button>;
   if (loading) return <Box sx={boxStyle}>{widthMeasure}<Typography role="status">Loading Level 1 statistics…</Typography></Box>;
   if (plotError) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="error">Statistics unavailable: {plotError}</Alert></Box>;
-  if (!groups.length || (!Object.keys(data.Data).length && !level2?.length)) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="info">No frequency-mode records are stored for this interval.</Alert></Box>;
+  if (!groups.length || (!Object.keys(data.Data).length && !level2?.length && !distribution?.data?.modes.length)) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="info">No frequency-mode records are stored for this interval.</Alert></Box>;
   if (!legendKeys.length) return <Box sx={boxStyle}>{widthMeasure}<Typography role="status" sx={{ py: 2 }}>
     {selectedModes?.length ? "No records for the selected frequency modes in this interval." : "Select a frequency mode to display counts."}
-  </Typography></Box>;
+  </Typography>{downloadCounts}</Box>;
 
   return <Box sx={boxStyle}>
     {widthMeasure}
-    <svg width={width} height={height} role="group" aria-label={compare ? "Level 1 and Level 2 frequency-mode timeline" : "Level 1 frequency-mode timeline"}>
+    <svg width={width} height={height} data-granularity={granularity} role="group" aria-label={compare ? "Level 1 and Level 2 frequency-mode timeline" : "Level 1 frequency-mode timeline"}>
       <rect fill={background} width={width} height={height} rx={5} />
       {height > margin.top + margin.bottom && width > margin.left + margin.right && <Group top={margin.top} left={margin.left}>
         <line x1={0} x2={width - margin.left - margin.right} y1={yScale(0)} y2={yScale(0)} stroke={stroke} strokeDasharray="3 3" data-zero-baseline="true" />
-        {drillYear && groups.map((year) => <Box component="rect" key={year} data-year-target={year}
-          role="button" aria-label={`View monthly statistics for ${year}`} tabIndex={0}
-          x={(xScale(year) ?? 0) - (xScale.step() - xScale.bandwidth()) / 2} y={0}
+        {drillPeriod && groups.map((period) => <Box component="rect" key={period} data-year-target={drillYear ? period : undefined} data-month-target={updateMonth ? period : undefined}
+          role="button" aria-label={`View ${nextLevel} statistics for ${periodTitle(period)}`} tabIndex={0}
+          x={(xScale(period) ?? 0) - (xScale.step() - xScale.bandwidth()) / 2} y={0}
           width={xScale.step()} height={height - margin.top - 18} fill="transparent"
           sx={{ cursor: "pointer", "&:hover, &:focus-visible": { fill: "action.hover", stroke: "text.secondary" } }}
-          onClick={() => drillYear(year)}
+          onClick={() => drillPeriod(period)}
           onKeyDown={(event: React.KeyboardEvent<SVGRectElement>) => {
-            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); drillYear(year); }
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); drillPeriod(period); }
           }}>
-          <title>{`View monthly statistics for ${year}`}</title>
+          <title>{`View ${nextLevel} statistics for ${periodTitle(period)}`}</title>
         </Box>)}
         {[l1, ...(l2 ? [l2] : [])].map((stack, dataset) => <Group key={dataset}>
           {stack.segments.map((segment) => {
@@ -192,7 +213,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
       <AxisLeft scale={yScale} top={margin.top} left={margin.left} tickValues={yScale.ticks(5).filter(Number.isInteger)} tickFormat={value => axisCountFormat.format(Number(value))} stroke={stroke} tickStroke={stroke} tickLabelProps={{ fill: stroke, fontSize: 12, textAnchor: "end", dx: -3 }} />
       </g>
       <text x={margin.left} y={14} fontSize={12} fill={stroke}>Stored scan-count sum</text>
-      <text x={width / 2} y={height - 3} fontSize={12} fill={stroke} textAnchor="middle">{periodLabel === "Year" ? "Calendar year" : "Calendar month"}</text>
+      <text x={width / 2} y={height - 3} fontSize={12} fill={stroke} textAnchor="middle">{`Calendar ${granularity}`}</text>
     </svg>
     {compare && <Stack direction="row" spacing={2} aria-label="Data level legend" sx={{ mb: 1 }}>
       <Typography variant="caption"><strong>L1</strong> · left bar</Typography>
@@ -208,18 +229,19 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
         <TextField select size="small" label="Frequency mode" value={inspected.key} onChange={(event) => setPinned({ ...inspected, key: event.target.value })}>{legendKeys.map((key) => <MenuItem key={key} value={key}>FM {timelineModeInfo(key).label}</MenuItem>)}</TextField>
         <Typography variant="body2">L1 count: {formatCount(getL1(inspected.group, inspected.key))}{compare && <><br />L2 count: {formatCount(getL2(inspected.group, inspected.key))}<br />L2 / L1: {inspectedRatio === null ? "—" : `${formatMeasurement(inspectedRatio * 100)} %`}</>}<br />Range: {showBand(timelineModeInfo(inspected.key).freq)}<br />Species: {timelineModeInfo(inspected.key).spec}</Typography>
         <Typography variant="caption">Stored signed sums are retained. Missing is distinct from zero.</Typography>
-        {updateYear && <Button variant="contained" onClick={() => { close(); updateYear(inspected.group); }}>View {inspected.group} monthly</Button>}
+        {drillPeriod && <Button variant="contained" onClick={() => { close(); drillPeriod(inspected.group); }}>View {periodTitle(inspected.group)} {nextLevel}</Button>}
+        {date && scanMode !== null && backends.map(backend => <Link key={backend} href={l1ScanUrl({ day: date, fm: scanMode, backend })}>Open Level 1 scans · {backend}</Link>)}
+        {date && scanMode !== null && inspectedL2 !== null && inspectedL2 > 0 && "Days" in data && <Link href={`/level2/calendar/${data.Year}/${data.Month}/${inspected.group}/${scanMode}`}>Open Level 2 scans</Link>}
       </Stack>}</InspectMenu>
       <Button size="small" onClick={() => setTableOpen(true)}>View count table</Button>
     </Stack>
     <Dialog open={tableOpen} onClose={() => setTableOpen(false)} fullWidth maxWidth="md" aria-labelledby={tableTitle}>
       <DialogTitle id={tableTitle}>{compare ? "Level 1 and Level 2" : "Level 1"} stored scan counts</DialogTitle>
-      <DialogContent><Typography variant="body2" sx={{ mb: 2 }}>Counts are shown to four significant digits. Download the data for the exact counts.</Typography><TableContainer><Table size="small" aria-label="Frequency mode counts">
-        <TableHead><TableRow><TableCell>{periodLabel}</TableCell><TableCell>Frequency mode</TableCell><TableCell align="right">L1 count</TableCell>{compare && <TableCell align="right">L2 count</TableCell>}{updateYear && <TableCell>Monthly view</TableCell>}</TableRow></TableHead>
-        <TableBody>{groups.flatMap((group) => legendKeys.map((key) => <TableRow key={`${group}-${key}`}><TableCell>{group}</TableCell><TableCell>{timelineModeInfo(key).label}</TableCell><TableCell align="right">{formatCount(getL1(group, key))}</TableCell>{compare && <TableCell align="right">{formatCount(getL2(group, key))}</TableCell>}{updateYear && <TableCell><Button size="small" onClick={() => { updateYear(group); setTableOpen(false); }}>View {group}</Button></TableCell>}</TableRow>))}</TableBody>
+      <DialogContent><Typography variant="body2" sx={{ mb: 2 }}>The table shows exact counts for the selected frequency modes.</Typography><TableContainer><Table size="small" aria-label="Frequency mode counts">
+        <TableHead><TableRow><TableCell>{periodLabel}</TableCell><TableCell>Frequency mode</TableCell><TableCell align="right">L1 count</TableCell>{compare && <TableCell align="right">L2 count</TableCell>}{drillPeriod && <TableCell>{drillYear ? "Monthly" : "Daily"} view</TableCell>}</TableRow></TableHead>
+        <TableBody>{groups.flatMap((group) => legendKeys.map((key) => <TableRow key={`${group}-${key}`}><TableCell>{group}</TableCell><TableCell>{timelineModeInfo(key).label}</TableCell><TableCell align="right">{tableCount(getL1(group, key))}</TableCell>{compare && <TableCell align="right">{tableCount(getL2(group, key))}</TableCell>}{drillPeriod && <TableCell><Button size="small" onClick={() => { drillPeriod(group); setTableOpen(false); }}>View {group}</Button></TableCell>}</TableRow>))}</TableBody>
       </Table></TableContainer></DialogContent><DialogActions>
-        <Button onClick={() => saveJson(compare ? { level1: data, level2 } : data,
-          `odin-scan-counts-${"Years" in data ? "annual" : data.Year}.json`, stringifyPilotJson)}>Download counts JSON{selectedModes && " (all modes)"}</Button>
+        {downloadCounts}
         <Button onClick={() => setTableOpen(false)}>Close</Button>
       </DialogActions>
     </Dialog>
@@ -244,14 +266,4 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
       </Box>
     </Popper>}
   </Box>;
-}
-
-export default function StackedBarPlot({ timeline, updateYear, selectedModes }: {
-  timeline: TimelineRequest; updateYear?: (year: number) => void; selectedModes?: string[] | null;
-}) {
-  const { series, loading, error, manifestUrl } = timeline;
-  return <>
-    {manifestUrl && <Link href={manifestUrl} variant="body2">Level 1 statistics manifest</Link>}
-    <FrequencyTimelinePlot data={series} loading={loading} error={error} updateYear={updateYear} selectedModes={selectedModes} />
-  </>;
 }

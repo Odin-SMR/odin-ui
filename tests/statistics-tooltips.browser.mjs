@@ -20,6 +20,21 @@ const monthly = { Year: 2023, Months: months, Data: {
   "1": months.map((month) => [month, 1200 + month * 100]),
   "2": months.map((month) => [month, month === 2 ? null : month === 3 ? 0 : month === 4 ? -200 : 600 + month * 50]),
 } };
+const requests = [];
+const allFixtureModes = [1, 2, 8, 13, 14, 17, 19, 21, 22, 23, 24, 25, 29, 102, 113, 119, 121];
+function distribution(url) {
+  const year = url.searchParams.get("year");
+  const month = url.searchParams.get("month");
+  const granularity = month ? "day" : year ? "month" : "year";
+  const groups = month ? [1] : year ? months : years;
+  const modes = [1, 2];
+  const rows = groups.flatMap(group => modes.map(freqmode => {
+    const period = [year ?? group, String(month ?? (year ? group : 1)).padStart(2, "0"), "01"].join("-");
+    const count = year ? (freqmode === 1 ? 600 + group * 50 : 300 + group * 25) : (freqmode === 1 ? 8000 : 3500);
+    return { period, freqmode, count };
+  }));
+  return { snapshot_id: "fixture-counts", granularity, modes, rows };
+}
 const receipt = { fixtureOnly: true, origin, completed: false, cases: [], interactions: [], errors: [] };
 const browser = await launchBrowser();
 receipt.browser = browser.version();
@@ -29,14 +44,19 @@ const context = await browser.newContext();
 const fixtureRoute = async (route) => {
   const url = new URL(route.request().url());
   if (url.origin !== origin) return route.abort();
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/rest_api/")) requests.push(url.pathname + url.search);
   if (url.pathname === "/rest_api/v5/statistics/freqmode/timeline/") {
     const requestedYear = url.searchParams.get("year");
     return route.fulfill({ headers: statisticsHeaders, json: requestedYear ? { ...monthly, Year: Number(requestedYear) } : annual });
   }
-  if (url.pathname === "/api/stats") {
-    const mode = Number(url.searchParams.get("fm"));
-    return route.fulfill({ json: [1, 2].includes(mode)
-      ? months.map((month) => ({ month, freqmode: mode, count: mode === 1 ? 600 + month * 50 : month === 4 ? -100 : 300 + month * 25 })) : [] });
+  if (url.pathname === "/api/distribution") return route.fulfill({ json: distribution(url) });
+  if (url.pathname.startsWith("/rest_api/v5/period_info/")) {
+    const [, year, month] = url.pathname.match(/period_info\/(\d{4})\/(\d{1,2})\//);
+    const Date = [year, month.padStart(2, "0"), "01"].join("-");
+    const Data = allFixtureModes.map(FreqMode => ({ Date, Backend: "AC1", FreqMode, NumScan: FreqMode }));
+    Data.push({ Date, Backend: "AC2", FreqMode: 1, NumScan: 2 });
+    return route.fulfill({ headers: { ...statisticsHeaders, "X-Odin-Source": "s3-measurements-cache" },
+      json: { Type: "PeriodInfo", Count: Data.length, Data } });
   }
   if (url.pathname.startsWith("/rest_api/") || url.pathname.startsWith("/api/")) {
     return route.fulfill({ status: 503, json: { detail: "Unexpected API request in local statistics test" } });
@@ -47,8 +67,9 @@ await context.route("**/*", fixtureRoute);
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
 page.on("pageerror", (error) => receipt.errors.push(error.message));
-const annualChart = () => page.locator('svg[aria-label="Level 1 frequency-mode timeline"]');
-const monthlyChart = () => page.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"]');
+const annualChart = () => page.locator('svg[data-granularity="year"]');
+const monthlyChart = () => page.locator('svg[data-granularity="month"]');
+const dailyChart = () => page.locator('svg[data-granularity="day"]');
 const tooltip = () => page.getByRole("tooltip");
 const settle = async () => {
   await monthlyChart().locator('rect[data-level="1"][data-mode="1"]').first().waitFor();
@@ -96,7 +117,7 @@ try {
         await page.waitForTimeout(100);
         const before = await measure();
         for (const group of [...groups, ...groups.slice().reverse()]) {
-          for (const level of name === "monthly" ? [1, 2] : [1]) {
+          for (const level of [1, 2]) {
             const bar = chart.locator(`rect[data-level="${level}"][data-mode="1"][data-group="${group}"]`);
             await pointAt(bar);
             assert.deepEqual(await measure(), before, `${theme} ${viewport.width}x${viewport.height} ${name}: hovering must not change page dimensions or scroll position`);
@@ -159,7 +180,7 @@ try {
   const negative = monthlyChart().locator('[data-level="1"][data-mode="2"][data-group="4"]');
   await negative.focus(); await withinViewport();
   assert.match(await tooltip().innerText(), /-200/);
-  assert.match(await tooltip().innerText(), /-100/);
+  assert.match(await tooltip().innerText(), /400/);
   assert.doesNotMatch(await tooltip().innerText(), /50 %/);
   receipt.interactions.push("Missing, zero and negative counts remain distinct; undefined ratios are not percentages");
   await page.keyboard.press("Escape");
@@ -175,7 +196,7 @@ try {
   const touchPage = await touchContext.newPage();
   touchPage.on("pageerror", (error) => receipt.errors.push(error.message));
   await touchPage.goto(`${origin}/level1/statistics/2023`);
-  await touchPage.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"] rect[data-level="2"][data-mode="1"][data-group="1"]').tap();
+  await touchPage.locator('svg[data-granularity="month"] rect[data-level="2"][data-mode="1"][data-group="1"]').tap();
   await touchPage.getByRole("dialog", { name: "Inspect counts" }).waitFor();
   assert.match(await touchPage.getByRole("dialog", { name: "Inspect counts" }).innerText(), /L2 count: 650/);
   receipt.interactions.push("Phone touch opens count inspection");
@@ -183,7 +204,11 @@ try {
   await touchPage.locator('[data-year-target="2019"]').tap({ position: { x: 8, y: 30 } });
   await touchPage.waitForURL("**/level1/statistics/2019");
   await touchPage.getByRole("heading", { name: /2019 monthly distribution/ }).waitFor();
-  await touchPage.locator('svg[aria-label="Level 1 and Level 2 frequency-mode timeline"] [data-count-state="value"]').first().waitFor();
+  await touchPage.locator('svg[data-granularity="month"] [data-count-state="value"]').first().waitFor();
+  await touchPage.locator('svg[data-granularity="month"] [data-month-target="1"]').tap({ position: { x: 2, y: 1 } });
+  await touchPage.locator('svg[data-granularity="day"] rect[data-level="2"][data-mode="1"]').first().waitFor();
+  await touchPage.goBack();
+  await touchPage.waitForURL("**/level1/statistics/2019");
   receipt.interactions.push("One tap in a zero-count year column opens its monthly statistics from Explore");
   await touchContext.close();
 
@@ -193,7 +218,7 @@ try {
   await page.mouse.move(0, 0);
   await page.waitForTimeout(100);
   const annualBefore = await measure();
-  await pointAt(annualChart().locator('rect[data-mode="1"][data-group="2025"]'));
+  await pointAt(annualChart().locator('rect[data-level="1"][data-mode="1"][data-group="2025"]'));
   assert.match(await tooltip().innerText(), /2025/);
   assert.deepEqual(await measure(), annualBefore);
   assert.equal(await monthlyChart().count(), 0);
@@ -212,7 +237,7 @@ try {
   const visibleModes = (chart) => chart.locator("[data-mode]").evaluateAll((marks) =>
     [...new Set(marks.map((mark) => mark.getAttribute("data-mode")))].sort());
   await page.goto(`${origin}/level1/statistics`);
-  const annualBar = annualChart().locator('rect[data-group="2025"][data-mode="2"]');
+  const annualBar = annualChart().locator('rect[data-level="1"][data-group="2025"][data-mode="2"]');
   await annualBar.waitFor();
   const originalHeight = Number(await annualBar.getAttribute("height"));
   await filterButton.focus();
@@ -288,6 +313,7 @@ try {
   const preset = picker.getByRole("combobox", { name: "Preset", exact: true });
   const summary = page.locator('[aria-live="polite"]');
   for (const [family, name, modes, source] of presets) {
+    const requestsBeforeFilter = requests.length;
     await filterButton.click();
     assert.equal(await preset.locator(`optgroup[label="${family}"]`).getByRole("option", { name, exact: true }).count(), 1);
     await preset.selectOption({ label: name });
@@ -297,6 +323,7 @@ try {
     assert.deepEqual(checked, modes.map(mode => `FM ${mode}`).sort(), name);
     await picker.getByRole("button", { name: "Close Frequency modes" }).click();
     await summary.filter({ hasText: name }).waitFor();
+    assert.equal(requests.length, requestsBeforeFilter, "Filters use the loaded period");
     assert.deepEqual(await visibleModes(annualChart()), modes.filter(mode => annualModes.includes(mode)).map(String).sort(), name);
     if (name === "Summer mesosphere") {
       await annualChart().locator('[data-year-target="2023"]').focus();
@@ -306,6 +333,15 @@ try {
       await summary.filter({ hasText: name }).waitFor();
     }
     assert.deepEqual(await visibleModes(monthlyChart()), modes.filter(mode => monthlyModes.includes(mode)).map(String).sort(), name);
+    await monthlyChart().locator('[data-month-target="1"]').focus();
+    await page.keyboard.press("Enter");
+    await page.waitForURL("**/level1/statistics/2023/1");
+    await dailyChart().locator('[data-level="1"][data-count-state="value"]').first().waitFor();
+    assert.deepEqual(await visibleModes(dailyChart()), modes.map(String).sort(), name);
+    await summary.filter({ hasText: name }).waitFor();
+    await page.goBack();
+    await page.waitForURL("**/level1/statistics/2023");
+    await monthlyChart().locator('[data-level="1"][data-count-state="value"]').first().waitFor();
   }
   await filterButton.click();
   await picker.getByRole("checkbox", { name: "FM 24", exact: true }).uncheck();
@@ -313,11 +349,18 @@ try {
   assert.equal(await picker.getByRole("link").count(), 0);
   await picker.getByRole("button", { name: "Close Frequency modes" }).click();
   assert.deepEqual(await visibleModes(monthlyChart()), ["14", "22"]);
+  await monthlyChart().locator('[data-month-target="1"]').focus();
+  await page.keyboard.press("Enter");
+  await dailyChart().locator('rect[data-level="1"][data-mode="14"]').first().waitFor();
+  assert.deepEqual(await visibleModes(dailyChart()), ["14", "22"]);
+  await page.goBack();
+  await monthlyChart().locator('rect[data-mode="14"]').first().waitFor();
   await filterButton.click();
   await picker.getByRole("button", { name: "Select all", exact: true }).click();
   await picker.getByRole("button", { name: "Close Frequency modes" }).click();
   assert.deepEqual(await visibleModes(annualChart()), annualModes.map(String).sort());
-  receipt.interactions.push("Six sourced presets replace the selection, persist into the monthly comparison, and support manual edits and reset");
+  receipt.interactions.push("All six presets and a custom selection persist through the monthly and daily comparisons and browser Back");
+  assert.ok(!requests.some(path => path.startsWith("/api/stats")), "The distribution view must use the cached metric");
   assert.deepEqual(receipt.errors, []);
   receipt.completed = true;
   console.log(JSON.stringify({ cases: receipt.cases.length, interactions: receipt.interactions, errors: receipt.errors }, null, 2));

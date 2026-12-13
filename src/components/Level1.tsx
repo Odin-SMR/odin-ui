@@ -1,75 +1,78 @@
-import Alert from "@mui/material/Alert";
-import Grid from "@mui/material/Grid";
-import Typography from "@mui/material/Typography";
-import Button from "@mui/material/Button";
-import Paper from "@mui/material/Paper";
-import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
-import { useState } from "react";
+import { Alert, Button, Grid, Link, Paper, Stack, TextField, Typography } from "@mui/material";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useLevel2Stats } from "../hooks/Level2Stats";
-import { timelineModeKeys, useFrequencyModeData, type TimelineRequest } from "../hooks/Level1Stats";
-import StackedBarPlot from "./StackedBarPlot";
+import { monthId, useFrequencyModeData, type TimelineRequest } from "../hooks/Level1Stats";
 import StackedBarPlotCompare from "./StackedBarPlottCompare";
 import StatisticsModeFilter from "./StatisticsModeFilter";
 
-export const Level1 = () => {
-  const { year } = useParams<{ year: string }>();
-  const annual = useFrequencyModeData(null);
-  const [selectedModes, setSelectedModes] = useState<string[] | null>(null);
-  const validYear = year !== undefined && /^\d{1,4}$/.test(year) && Number(year) >= 1 && Number(year) <= 9999;
-  return <StatisticsView key={year ?? "annual"} focusYear={validYear ? Number(year) : null} invalidYear={year !== undefined && !validYear}
-    annual={annual} selectedModes={selectedModes} onModeChange={setSelectedModes} />;
-};
-
-type ViewProps = {
-  focusYear: number | null; invalidYear: boolean; annual: TimelineRequest;
-  selectedModes: string[] | null; onModeChange: (selection: string[] | null) => void;
-};
-function StatisticsView({ focusYear, invalidYear, annual, selectedModes, onModeChange }: ViewProps) {
+export function Level1() {
+  const params = useParams<{ year: string; month: string }>();
   const navigate = useNavigate();
-  const [draftYear, setDraftYear] = useState(focusYear === null ? "" : String(focusYear));
-  const validDraft = /^\d{1,4}$/.test(draftYear) && Number(draftYear) >= 1 && Number(draftYear) <= 9999;
-  const level2 = useLevel2Stats(focusYear);
-  const monthly = useFrequencyModeData(focusYear, focusYear !== null);
+  const validYear = /^\d{1,4}$/.test(params.year ?? "") && Number(params.year) >= 1;
+  const validMonth = /^\d{1,2}$/.test(params.month ?? "") && Number(params.month) >= 1 && Number(params.month) <= 12;
+  const year = validYear ? Number(params.year) : null;
+  const month = year !== null && validMonth ? Number(params.month) : null;
+  const [selectedModes, setSelectedModes] = useState<string[] | null>(null);
+  const l1Pin = useRef<NonNullable<TimelineRequest["snapshot"]> | null>(null);
+  const l2Pin = useRef<string | null>(null);
+  const annual = useFrequencyModeData(null, true, null, l1Pin);
+  const annualL2 = useLevel2Stats(null, null, true, l2Pin);
+  const monthly = useFrequencyModeData(year, year !== null, null, l1Pin);
+  const monthlyL2 = useLevel2Stats(year, null, year !== null, l2Pin);
+  // Even on a deep link, pin the calendar request to the first verified statistics manifest.
+  const waitingForSnapshot = !annual.snapshot && !monthly.snapshot && (annual.loading || monthly.loading);
+  const daily = useFrequencyModeData(year, month !== null && !waitingForSnapshot, month, l1Pin);
+  const dailyL2 = useLevel2Stats(year, month, month !== null, l2Pin);
+  const chooseYear = (next: number) => navigate(`/level1/statistics/${next}`);
+  const chooseMonth = (next: number) => navigate(`/level1/statistics/${year}/${next}`);
+  const panels = [
+    ...(month !== null && year !== null ? [{ title: `${monthId(year, month)} daily distribution vs. L2`, timeline: waitingForSnapshot ? { ...daily, loading: true } : daily, distribution: dailyL2 }] : []),
+    ...(year !== null ? [{ title: `${year} monthly distribution vs. L2`, timeline: monthly, distribution: monthlyL2, updateMonth: chooseMonth }] : []),
+    { title: "Annual distribution", timeline: annual, distribution: annualL2, updateYear: chooseYear },
+  ];
   const modes = Array.from(new Set([
-    ...timelineModeKeys(annual.series),
-    ...(focusYear === null ? [] : timelineModeKeys(monthly.series, level2.rows)),
+    ...panels.flatMap(({ timeline, distribution }) => [...Object.keys(timeline.series.Data), ...(distribution.data?.modes.map(String) ?? [])]),
     ...(selectedModes ?? []),
   ])).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-  const failedModes = level2.failedModes.filter(mode => selectedModes?.includes(String(mode)) ?? true);
-  const chooseYear = (selected: number) => navigate(`/level1/statistics/${selected}`);
   return <Grid container sx={{ p: { xs: 2, sm: 3, xl: 4 }, maxWidth: 1920, mx: "auto" }} spacing={2}>
     <Grid size={12}>
       <Typography component="h1" variant="h3">Measurement statistics</Typography>
-      <Typography color="text.secondary" sx={{ mt: 1 }}>Select a year on the chart or enter one to compare monthly scan counts.</Typography>
-      <Stack component="form" direction="row" sx={{ mt: 2, gap: 1, flexWrap: "wrap", alignItems: "center" }}
-        onSubmit={(event) => { event.preventDefault(); if (validDraft) chooseYear(Number(draftYear)); }}>
-        <TextField label="Comparison year" value={draftYear} onChange={(event) => setDraftYear(event.target.value)} size="small"
-          placeholder="2015" sx={{ width: "10rem", maxWidth: "100%" }}
-          slotProps={{ htmlInput: { inputMode: "numeric", pattern: "[0-9]{1,4}", maxLength: 4 } }} />
-        <Button variant="outlined" type="submit" disabled={!validDraft}>View monthly</Button>
-        {focusYear !== null && <Button onClick={() => navigate("/level1/statistics")}>Clear comparison</Button>}
-      </Stack>
-      <StatisticsModeFilter modes={modes} selected={selectedModes} onChange={onModeChange} />
+      <Typography color="text.secondary" sx={{ mt: 1 }}>Compare stored Level 1 scan counts with distinct Level 2 scans that have a published retrieval, grouped by UTC date and frequency mode. Select a year to see months, then a month to see days.</Typography>
+      <PeriodPicker key={`${year}/${month}`} year={year} month={month} chooseYear={chooseYear} chooseMonth={chooseMonth} clear={() => navigate("/level1/statistics")} />
+      <StatisticsModeFilter modes={modes} selected={selectedModes} onChange={setSelectedModes} />
     </Grid>
-    {invalidYear && <Grid size={12}><Alert severity="warning">The requested comparison year is invalid. Enter a calendar year from 1 to 9999.</Alert></Grid>}
-    {focusYear !== null && <Grid size={{ xs: 12, lg: 6 }}>
+    {params.year && !validYear && <Grid size={12}><Alert severity="warning">The requested comparison year is invalid. Enter a calendar year from 1 to 9999.</Alert></Grid>}
+    {params.month && !validMonth && <Grid size={12}><Alert severity="warning">The requested comparison month is invalid. Choose a month from 1 to 12.</Alert></Grid>}
+    {panels.map(({ title, timeline, distribution, ...drill }) => <Grid key={title} size={{ xs: 12, lg: panels.length === 1 ? 12 : 6 }}>
       <Paper variant="outlined" sx={{ p: 2 }}><Stack spacing={1}>
-        <Typography component="h2" variant="h6">{focusYear} monthly distribution vs. L2</Typography>
-        <Typography variant="body2" color="text.secondary">Each month: Level 1 on the left · Level 2 on the right. Colors identify frequency modes. Missing counts stay missing.</Typography>
-        {level2.loading && <Typography role="status">Loading Level 2 comparison statistics…</Typography>}
-        {level2.error && <Alert severity="warning">{level2.error}</Alert>}
-        {!level2.error && !!failedModes.length && <Alert severity="warning">Level 2 statistics are unavailable for frequency modes {failedModes.join(", ")}. Their counts remain missing and have not been replaced with zero.</Alert>}
-        {!level2.loading && <StackedBarPlotCompare timeline={monthly} level2={level2.rows} selectedModes={selectedModes} />}
+        <Typography component="h2" variant="h6">{title}</Typography>
+        {"Month" in timeline.series && <Stack direction="row" sx={{ gap: 2, flexWrap: "wrap" }}>
+          <Link href={`/level1/calendar?month=${monthId(timeline.series.Year, timeline.series.Month)}`}>Level 1 calendar for this month</Link>
+          <Link href={`/level2/calendar/${timeline.series.Year}/${timeline.series.Month}`}>Level 2 calendar for this month</Link>
+        </Stack>}
+        <StackedBarPlotCompare timeline={timeline} distribution={distribution} selectedModes={selectedModes} {...drill} />
       </Stack></Paper>
-    </Grid>}
-    <Grid size={{ xs: 12, lg: focusYear === null ? 12 : 6 }}>
-      <Paper variant="outlined" sx={{ p: 2 }}>
-        <Typography component="h2" variant="h6">Annual distribution</Typography>
-        <Typography variant="body2" color="text.secondary">Level 1 scan counts from the mission snapshot in S3, summed by calendar year.</Typography>
-        <StackedBarPlot timeline={annual} updateYear={chooseYear} selectedModes={selectedModes} />
-      </Paper>
-    </Grid>
+    </Grid>)}
   </Grid>;
+}
+
+function PeriodPicker({ year, month, chooseYear, chooseMonth, clear }: {
+  year: number | null; month: number | null; chooseYear: (year: number) => void; chooseMonth: (month: number) => void; clear: () => void;
+}) {
+  const [draftYear, setDraftYear] = useState(String(year ?? ""));
+  const valid = /^\d{1,4}$/.test(draftYear) && Number(draftYear) >= 1;
+  return <Stack direction="row" sx={{ my: 2, gap: 1, flexWrap: "wrap", alignItems: "center" }}>
+    <Stack component="form" direction="row" sx={{ gap: 1, flexWrap: "wrap", maxWidth: "100%" }} onSubmit={event => { event.preventDefault(); if (valid) chooseYear(Number(draftYear)); }}>
+      <TextField label="Comparison year" value={draftYear} onChange={event => setDraftYear(event.target.value)} size="small"
+        placeholder="2015" sx={{ width: "9rem", maxWidth: "100%" }} slotProps={{ htmlInput: { inputMode: "numeric", pattern: "[0-9]{1,4}", maxLength: 4 } }} />
+      <Button variant="outlined" type="submit" disabled={!valid}>View monthly</Button>
+    </Stack>
+    {year !== null && <TextField select size="small" label="Comparison month" value={month ?? ""} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+      onChange={event => event.target.value ? chooseMonth(Number(event.target.value)) : chooseYear(year)}>
+      <option value="">All months</option>
+      {Array.from({ length: 12 }, (_, i) => <option key={i} value={i + 1}>{new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(Date.UTC(2000, i))}</option>)}
+    </TextField>}
+    {year !== null && <Button onClick={clear}>Clear comparison</Button>}
+  </Stack>;
 }
