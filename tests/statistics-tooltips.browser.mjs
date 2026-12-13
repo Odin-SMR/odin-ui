@@ -137,6 +137,14 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("dialog", { name: "Inspect counts" }).waitFor();
   assert.match(await page.getByRole("dialog", { name: "Inspect counts" }).innerText(), /L2 count: 650/);
+  // During the entrance animation WebKit can release the pointer outside the
+  // moving close button, even when the press started on it.
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector('.MuiPopover-paper[role="dialog"]');
+    if (!dialog) return false;
+    const style = getComputedStyle(dialog);
+    return style.opacity === "1" && style.transform === "none";
+  });
   await page.getByRole("button", { name: "Close Inspect counts", exact: true }).click();
   await page.getByRole("dialog", { name: "Inspect counts" }).waitFor({ state: "hidden" });
   await page.locator(".MuiPopover-root").waitFor({ state: "detached" });
