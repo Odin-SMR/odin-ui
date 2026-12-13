@@ -256,6 +256,60 @@ try {
   await annualBar.waitFor();
   assert.deepEqual(await visibleModes(annualChart()), ["1", "2", "null"]);
   receipt.interactions.push("Mode filtering rescales counts, follows year navigation, supports keyboard and mobile multi-selection, and resets to all modes");
+
+  // FM 113 is missing from the annual fixture, and FM 25 has no records in either fixture.
+  const annualModes = [1, 2, 8, 13, 14, 17, 19, 21, 22, 24, 29, 119];
+  const monthlyModes = [...annualModes, 23, 102, 113, 121];
+  await page.route(url => url.origin === origin && url.pathname === "/rest_api/v5/statistics/freqmode/timeline/", route => {
+    const year = new URL(route.request().url()).searchParams.get("year");
+    const modes = year ? monthlyModes : annualModes;
+    const Data = Object.fromEntries(modes.map(mode => [mode, [[year ? 1 : 2023, mode]]]));
+    return route.fulfill({ headers: statisticsHeaders, json: year ? { Year: Number(year), Months: [1], Data } : { Years: [2023], Data } });
+  });
+  const handbook = "/documents/L1_ATBD.pdf#page=32";
+  const presets = [
+    ["Observing modes", "Summer mesosphere", [13, 14, 113], handbook],
+    ["Observing modes", "Stratospheric", [1, 2, 102], handbook],
+    ["Observing modes", "Water isotope", [8, 17, 19, 21, 119, 121], handbook],
+    ["Observing modes", "Transport", [22, 23, 24, 25], handbook],
+    ["Mesospheric studies", "Water vapour and temperature study", [13, 19], "https://doi.org/10.5194/amt-14-5823-2021"],
+    ["Mesospheric studies", "Carbon monoxide study", [14, 22, 24], "https://doi.org/10.5194/amt-13-5013-2020"],
+  ];
+  await page.goto(`${origin}/level1/statistics`);
+  await annualChart().locator('[data-mode="29"]').first().waitFor();
+  const preset = picker.getByRole("combobox", { name: "Preset", exact: true });
+  const summary = page.locator('[aria-live="polite"]');
+  for (const [family, name, modes, source] of presets) {
+    await filterButton.click();
+    assert.equal(await preset.locator(`optgroup[label="${family}"]`).getByRole("option", { name, exact: true }).count(), 1);
+    await preset.selectOption({ label: name });
+    await picker.locator(`a[href="${source}"]`).waitFor();
+    const checked = await picker.getByRole("checkbox", { checked: true }).evaluateAll(inputs =>
+      inputs.map(input => input.labels[0].textContent.trim()).sort());
+    assert.deepEqual(checked, modes.map(mode => `FM ${mode}`).sort(), name);
+    await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+    await summary.filter({ hasText: name }).waitFor();
+    assert.deepEqual(await visibleModes(annualChart()), modes.filter(mode => annualModes.includes(mode)).map(String).sort(), name);
+    if (name === "Summer mesosphere") {
+      await annualChart().locator('[data-year-target="2023"]').focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL("**/level1/statistics/2023");
+      await monthlyChart().locator('rect[data-level="1"][data-mode="113"]').waitFor();
+      await summary.filter({ hasText: name }).waitFor();
+    }
+    assert.deepEqual(await visibleModes(monthlyChart()), modes.filter(mode => monthlyModes.includes(mode)).map(String).sort(), name);
+  }
+  await filterButton.click();
+  await picker.getByRole("checkbox", { name: "FM 24", exact: true }).uncheck();
+  assert.equal(await preset.inputValue(), "");
+  assert.equal(await picker.getByRole("link").count(), 0);
+  await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+  assert.deepEqual(await visibleModes(monthlyChart()), ["14", "22"]);
+  await filterButton.click();
+  await picker.getByRole("button", { name: "Select all", exact: true }).click();
+  await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+  assert.deepEqual(await visibleModes(annualChart()), annualModes.map(String).sort());
+  receipt.interactions.push("Six sourced presets replace the selection, persist into the monthly comparison, and support manual edits and reset");
   assert.deepEqual(receipt.errors, []);
   receipt.completed = true;
   console.log(JSON.stringify({ cases: receipt.cases.length, interactions: receipt.interactions, errors: receipt.errors }, null, 2));
