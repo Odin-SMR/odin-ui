@@ -22,6 +22,9 @@ try {
       if (!/^\/(rest_api|api)\//.test(url.pathname)) return route.continue();
       receipt.requests.push(url.pathname);
       if (url.pathname === '/rest_api/v5/statistics/freqmode/timeline/') return route.fulfill({headers: statisticsHeaders, json: { Years: [2014, 2015], Data: { '1': [[2014, 100], [2015, 200]] } }});
+      if (url.pathname === '/api/distribution') return route.fulfill({json: {
+        snapshot_id: 'fixture-counts', granularity: 'year', modes: [1], rows: [{period: '2015-01-01', freqmode: 1, count: 100}],
+      }});
       if (url.pathname === '/api/calendar') return route.fulfill({json: [{ day: '2015-01-11', freqmode: 1, count: 1 }]});
       if (await servePublicCalendar(route)) return;
       return route.fulfill({status:503, json:{detail:'No fixture'}});
