@@ -59,6 +59,22 @@ describe("honest timeline visualization", () => {
     expect(document.body.textContent).toContain("ClO, O3, N2O");
     expect(document.body.textContent).toContain("501.2 - 501.6, 502 - 502.4");
   });
+  it("uses the same month drill-down for signed, zero and missing marks at either level", async () => {
+    const data: YearResponse = { Year: 2024, Months: [8], Data: { "1": [[8, -3]], "2": [[8, null]] } };
+    const updateMonth = vi.fn();
+    await render(<FrequencyTimelinePlot data={data} level2={[{ group: 8, "1": 0, "2": 1 }]} loading={false} error={null} updateMonth={updateMonth} />);
+    const marks = Array.from(container.querySelectorAll('[data-count-state]'));
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark.getAttribute("tabindex")).toBe("-1");
+      act(() => mark.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    }
+    const month = container.querySelector('[data-month-target="8"]')!;
+    expect(month.getAttribute("tabindex")).toBe("0");
+    act(() => month.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true })));
+    expect(updateMonth.mock.calls).toEqual([[8], [8], [8], [8], [8]]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
   it.each(["loading", "failed", "empty"])("shows %s without an observation chart or fake zeros", async (state) => {
     await render(<FrequencyTimelinePlot data={{ Data: {}, Years: [] }} loading={state === "loading"} error={state === "failed" ? "Storage request failed" : null} />);
     expect(container.querySelector('svg[aria-label*="frequency-mode timeline"]')).toBeNull();

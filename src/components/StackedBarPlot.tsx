@@ -125,7 +125,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, update
   const drillPeriod = drillYear ?? ("Months" in data ? updateMonth : undefined);
   const activate = (group: number, key: string, trigger: SVGElement) => {
     leave();
-    if (drillYear) { drillYear(group); return; }
+    if (drillPeriod) { drillPeriod(group); return; }
     trigger.focus(); setPinned({ group, key }); setInspectOpen(true);
   };
   const inspected = pinned && groups.includes(pinned.group) && legendKeys.includes(pinned.key) ? pinned : { group: groups[0], key: legendKeys[0] };
@@ -177,7 +177,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, update
             const common = {
               "data-count-state": segment.value === 0 ? "zero" : "value", "data-count": segment.value,
               "data-mode": segment.key, "data-group": segment.group, "data-level": dataset + 1,
-              "aria-label": label, tabIndex: drillYear ? -1 : 0, role: "button", style: { cursor: "pointer" }, onClick: (event: MouseEvent<SVGElement>) => activate(segment.group, segment.key, event.currentTarget),
+              "aria-label": label, tabIndex: drillPeriod ? -1 : 0, role: "button", style: { cursor: "pointer" }, onClick: (event: MouseEvent<SVGElement>) => activate(segment.group, segment.key, event.currentTarget),
               "aria-describedby": tooltipData?.group === segment.group && tooltipData.key === segment.key && tooltipData.level === dataset + 1 && !inspectOpen ? tooltipId : undefined,
               onFocus: (event: React.FocusEvent<SVGElement>) => show(segment.group, segment.key, dataset + 1, event.currentTarget), onBlur: leave,
               onKeyDown: (event: React.KeyboardEvent<SVGElement>) => { if (event.key === "Escape") leave(); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(segment.group, segment.key, event.currentTarget); } },
@@ -195,7 +195,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, update
               + barWidth * (siblings.indexOf(cell) + 1) / (siblings.length + 1);
             const label = `${compare ? `L${dataset + 1}, ` : ""}${periodLabel} ${cell.group}, frequency mode ${timelineModeInfo(cell.key).label}, Count: Missing`;
             return <g key={`${cell.group}-${cell.key}`} data-count-state="missing" data-mode={cell.key} data-group={cell.group} data-level={dataset + 1}
-              aria-label={label} tabIndex={drillYear ? -1 : 0} role="button" style={{ cursor: "pointer" }}
+              aria-label={label} tabIndex={drillPeriod ? -1 : 0} role="button" style={{ cursor: "pointer" }}
               aria-describedby={tooltipData?.group === cell.group && tooltipData.key === cell.key && tooltipData.level === dataset + 1 && !inspectOpen ? tooltipId : undefined}
               onFocus={(event) => show(cell.group, cell.key, dataset + 1, event.currentTarget)} onBlur={leave}
               onKeyDown={(event) => { if (event.key === "Escape") leave(); if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(cell.group, cell.key, event.currentTarget); } }}
@@ -262,7 +262,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, update
             {tooltipData.ratio !== null && <><Box component="span">L2 / L1</Box><Box component="span" sx={{ textAlign: "right" }}>{formatMeasurement(tooltipData.ratio * 100)} %</Box></>}</>}
         </Box>
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>Range: {showBand(timelineModeInfo(tooltipData.key).freq)}{/^[\d.\s,-]+$/.test(timelineModeInfo(tooltipData.key).freq) && " GHz"}</Typography>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>{drillYear ? `Select to view months in ${tooltipData.group}` : "Select to inspect counts"}</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>{drillPeriod ? `Select to view ${nextLevel} statistics for ${periodTitle(tooltipData.group)}` : "Select to inspect counts"}</Typography>
       </Box>
     </Popper>}
   </Box>;

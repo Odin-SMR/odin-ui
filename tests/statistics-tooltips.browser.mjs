@@ -148,7 +148,7 @@ try {
   receipt.interactions.push("Escape dismisses a mouse tooltip without moving focus to its bar");
   await january.focus();
   await withinViewport();
-  assert.match(await tooltip().innerText(), /January 2023/);
+  assert.match(await tooltip().innerText(), /view daily statistics for January 2023/i);
   assert.match(await tooltip().innerText(), /1,300/);
   assert.match(await tooltip().innerText(), /650/);
   assert.match(await tooltip().innerText(), /50 %/);
@@ -156,6 +156,14 @@ try {
   await page.keyboard.press("Escape");
   await tooltip().waitFor({ state: "hidden" });
   await page.keyboard.press("Enter");
+  await page.waitForURL("**/level1/statistics/2023/1");
+  await page.locator("#statistics-daily:focus").waitFor();
+  await dailyChart().locator('rect[data-level="2"][data-mode="1"][data-group="1"][data-count="650"]').waitFor();
+  assert.equal(await page.getByRole("dialog", { name: "Inspect counts" }).count(), 0);
+  await page.goBack();
+  await page.waitForURL("**/level1/statistics/2023");
+  const monthlyPanel = page.locator(".MuiPaper-root").filter({ has: monthlyChart() });
+  await monthlyPanel.getByRole("button", { name: "Inspect counts", exact: true }).click();
   await page.getByRole("dialog", { name: "Inspect counts" }).waitFor();
   assert.match(await page.getByRole("dialog", { name: "Inspect counts" }).innerText(), /L2 count: 650/);
   // During the entrance animation WebKit can release the pointer outside the
@@ -169,7 +177,7 @@ try {
   await page.getByRole("button", { name: "Close Inspect counts", exact: true }).click();
   await page.getByRole("dialog", { name: "Inspect counts" }).waitFor({ state: "hidden" });
   await page.locator(".MuiPopover-root").waitFor({ state: "detached" });
-  receipt.interactions.push("Keyboard focus has a bounded descriptive tooltip; Escape dismisses; Enter opens count inspection");
+  receipt.interactions.push("Enter on the colored L2 month bar opens the daily chart; the monthly Inspect counts button still shows the exact count");
 
   const missing = monthlyChart().locator('[data-level="1"][data-mode="2"][data-group="2"]');
   await missing.focus(); await withinViewport();
@@ -190,16 +198,22 @@ try {
   await tooltip().waitFor({ state: "hidden" });
   receipt.interactions.push("Scrolling dismisses stale pointer details");
 
-  // A real touch context exercises the same inspect control without relying on hover.
+  // A real touch context separates a single tap on a month from inspection of a day.
   const touchContext = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 900 } });
   await touchContext.route("**/*", fixtureRoute);
   const touchPage = await touchContext.newPage();
   touchPage.on("pageerror", (error) => receipt.errors.push(error.message));
   await touchPage.goto(`${origin}/level1/statistics/2023`);
-  await touchPage.locator('svg[data-granularity="month"] rect[data-level="2"][data-mode="1"][data-group="1"]').tap();
-  await touchPage.getByRole("dialog", { name: "Inspect counts" }).waitFor();
-  assert.match(await touchPage.getByRole("dialog", { name: "Inspect counts" }).innerText(), /L2 count: 650/);
-  receipt.interactions.push("Phone touch opens count inspection");
+  await touchPage.locator('svg[data-granularity="month"] rect[data-level="2"][data-mode="1"][data-group="4"]').tap();
+  await touchPage.waitForURL("**/level1/statistics/2023/4");
+  await touchPage.locator("#statistics-daily:focus").waitFor();
+  assert.equal(await touchPage.getByRole("dialog", { name: "Inspect counts" }).count(), 0);
+  await touchPage.locator('svg[data-granularity="day"] rect[data-level="2"][data-mode="1"][data-group="1"][data-count="650"]').tap();
+  const dayInspector = touchPage.getByRole("dialog", { name: "Inspect counts" });
+  await dayInspector.waitFor();
+  assert.match(await dayInspector.innerText(), /L2 count: 650/);
+  assert.equal(await dayInspector.getByRole("link", { name: "Open Level 2 scans" }).getAttribute("href"), "/level2/calendar/2023/4/1/1");
+  receipt.interactions.push("One tap on an April L2 bar opens its daily chart, where a day tap inspects counts and links to the scans");
   await touchPage.goto(`${origin}/explore`);
   await touchPage.locator('[data-year-target="2019"]').tap({ position: { x: 8, y: 30 } });
   await touchPage.waitForURL("**/level1/statistics/2019");
@@ -260,8 +274,7 @@ try {
   assert.deepEqual(await visibleModes(monthlyChart()), ["2"]);
   assert.deepEqual(await visibleModes(annualChart()), ["2"]);
   assert.equal(await monthBar.getAttribute("data-count"), "325");
-  const monthPanel = page.locator(".MuiPaper-root").filter({ has: monthlyChart() });
-  await monthPanel.getByRole("button", { name: "View count table", exact: true }).click();
+  await monthlyPanel.getByRole("button", { name: "View count table", exact: true }).click();
   const table = page.getByRole("table", { name: "Frequency mode counts" });
   const tableModes = await table.locator("tbody tr td:nth-child(2)").allTextContents();
   assert.deepEqual(tableModes, months.map(() => "2"));
@@ -328,7 +341,9 @@ try {
     await checkSelectedCounts(monthlyChart(), 1, 650, 325);
     await checkPanelOrder(["year", "month"], width);
 
-    await monthlyChart().locator('[data-month-target="1"]').press("Enter");
+    const bar = monthlyChart().locator(`rect[data-group="1"][data-mode="2"][data-level="${width === 1440 ? 1 : 2}"]`);
+    if (width === 1440) await bar.click();
+    else await bar.press("Space");
     await page.waitForURL(url => url.pathname === "/level1/statistics/2023/1");
     await page.locator("#statistics-daily:focus").waitFor();
     await checkSelectedCounts(annualChart(), 2023, 8000, 3500);
