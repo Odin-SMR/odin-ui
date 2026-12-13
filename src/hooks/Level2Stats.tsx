@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { FREQMODES } from "../definitions";
 import { createApiClient } from "../odinApi/cloud_client";
-import type { GroupedRow } from "../components/StackedBarPlottCompare";
+import type { GroupedRow } from "./Level1Stats";
 
 const api = createApiClient("/api");
 const months = Array.from({ length: 12 }, (_, index) => index + 1);
