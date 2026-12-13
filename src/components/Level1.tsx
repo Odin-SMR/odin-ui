@@ -63,9 +63,9 @@ function PeriodPicker({ year, month, chooseYear, chooseMonth, clear }: {
   const [draftYear, setDraftYear] = useState(String(year ?? ""));
   const valid = /^\d{1,4}$/.test(draftYear) && Number(draftYear) >= 1;
   return <Stack direction="row" sx={{ my: 2, gap: 1, flexWrap: "wrap", alignItems: "center" }}>
-    <Stack component="form" direction="row" sx={{ gap: 1 }} onSubmit={event => { event.preventDefault(); if (valid) chooseYear(Number(draftYear)); }}>
+    <Stack component="form" direction="row" sx={{ gap: 1, flexWrap: "wrap", maxWidth: "100%" }} onSubmit={event => { event.preventDefault(); if (valid) chooseYear(Number(draftYear)); }}>
       <TextField label="Comparison year" value={draftYear} onChange={event => setDraftYear(event.target.value)} size="small"
-        placeholder="2015" sx={{ width: "9rem" }} slotProps={{ htmlInput: { inputMode: "numeric", pattern: "[0-9]{1,4}", maxLength: 4 } }} />
+        placeholder="2015" sx={{ width: "9rem", maxWidth: "100%" }} slotProps={{ htmlInput: { inputMode: "numeric", pattern: "[0-9]{1,4}", maxLength: 4 } }} />
       <Button variant="outlined" type="submit" disabled={!valid}>View monthly</Button>
     </Stack>
     {year !== null && <TextField select size="small" label="Comparison month" value={month ?? ""} slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
