@@ -74,6 +74,12 @@ try {
     assert.equal(await page.getByRole('link',{name:'Browse NetCDF files',exact:true}).getAttribute('href'),netcdf);
     await page.getByRole('link',{name:'Set up Odin MCP'}).click();
     await page.getByRole('heading',{name:'LLM-assisted queries',level:1}).waitFor();
+    const endpoint = await page.locator('pre[aria-label="Odin MCP server URL"]').innerText();
+    assert.equal(endpoint, 'https://mcp.odin-smr.org/mcp');
+    const hosted = JSON.parse(await page.locator('pre[aria-label="Copilot hosted MCP configuration"]').innerText());
+    assert.deepEqual(hosted.mcpServers['odin-mcp'], {type:'http', url:endpoint, tools:['*']});
+    const local = JSON.parse(await page.locator('pre[aria-label="Copilot local MCP configuration"]').innerText());
+    assert.deepEqual(local.mcpServers['odin-mcp'], {type:'stdio', command:'odin-mcp', args:[], tools:['*']});
     await nav.getByRole('link',{name:'Access data'}).click();
     await page.getByRole('link',{name:'Read one Parquet file'}).click();
     await page.getByRole('heading', {name:'Read one Parquet file'}).waitFor();
