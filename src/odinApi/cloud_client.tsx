@@ -1,6 +1,17 @@
 import { makeApi, Zodios, type ZodiosOptions } from "@zodios/core";
 import { z } from "zod";
 
+type Distribution = {
+  snapshot_id: string;
+  granularity: "year" | "month" | "day";
+  modes: Array<number>;
+  rows: Array<DistributionRow>;
+};
+type DistributionRow = {
+  period: string;
+  freqmode: number;
+  count: number;
+};
 type FreqModeDays = Array<FreqModeDay>;
 type FreqModeDay = {
   day: string;
@@ -60,6 +71,23 @@ const HTTPValidationError: z.ZodType<HTTPValidationError> = z
   .partial()
   .strict()
   .passthrough();
+const DistributionRow: z.ZodType<DistributionRow> = z
+  .object({
+    period: z.string(),
+    freqmode: z.number().int(),
+    count: z.number().int(),
+  })
+  .strict()
+  .passthrough();
+const Distribution: z.ZodType<Distribution> = z
+  .object({
+    snapshot_id: z.string(),
+    granularity: z.enum(["year", "month", "day"]),
+    modes: z.array(z.number().int()),
+    rows: z.array(DistributionRow),
+  })
+  .strict()
+  .passthrough();
 const Scan: z.ZodType<Scan> = z
   .object({ scanid: z.number().int(), lat: z.number(), lon: z.number() })
   .strict()
@@ -97,6 +125,8 @@ export const schemas = {
   DefaultError,
   ValidationError,
   HTTPValidationError,
+  DistributionRow,
+  Distribution,
   Scan,
   Scans,
   ProductData,
@@ -130,6 +160,38 @@ const endpoints = makeApi([
         description: `Not Found`,
         schema: z.object({ detail: z.string() }).strict().passthrough(),
       },
+      {
+        status: 422,
+        description: `Validation Error`,
+        schema: HTTPValidationError,
+      },
+      {
+        status: 424,
+        description: `Failed Dependency`,
+        schema: z.object({ detail: z.string() }).strict().passthrough(),
+      },
+    ],
+  },
+  {
+    method: "get",
+    path: "/distribution",
+    alias: "l2_distribution_distribution_get",
+    description: `Distinct scans per UTC day and original mode, summed for months and years.`,
+    requestFormat: "json",
+    parameters: [
+      {
+        name: "year",
+        type: "Query",
+        schema: z.number().int().gte(2000).lte(2050).nullish(),
+      },
+      {
+        name: "month",
+        type: "Query",
+        schema: z.number().int().gte(1).lte(12).nullish(),
+      },
+    ],
+    response: Distribution,
+    errors: [
       {
         status: 422,
         description: `Validation Error`,
