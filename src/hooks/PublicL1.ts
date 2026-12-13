@@ -11,6 +11,7 @@ interface Result<T> {
   release?: string;
   validated?: boolean;
   error?: string;
+  httpStatus?: number;
 }
 
 /** Each source stays on its first successful S3 release for an observation session. */
@@ -23,10 +24,12 @@ export function usePublicL1Dataset<T>(path: string | null, schema: z.ZodType<T>,
     }
     const controller = new AbortController();
     setState({ path, loading: true });
+    let httpStatus: number | undefined;
     const load = async () => {
       const url = new URL(path, window.location.origin);
       if (pin.current) url.searchParams.set("release_id", pin.current.id);
       const response = await fetch(url.pathname + url.search, { signal: controller.signal });
+      httpStatus = response.status;
       if (!response.ok) throw new Error(response.status === 409
         ? "The archive release changed. Reload the page to use the current release."
         : `The archive request failed (HTTP ${response.status}).`);
@@ -43,7 +46,7 @@ export function usePublicL1Dataset<T>(path: string | null, schema: z.ZodType<T>,
       setState({ path, loading: false, data: result.data, release, validated: source === "s3-parquet-migration" });
     };
     void load().catch((error: unknown) => {
-      if (!controller.signal.aborted) setState({ path, loading: false, error: error instanceof Error ? error.message : "The archive request failed." });
+      if (!controller.signal.aborted) setState({ path, loading: false, httpStatus, error: error instanceof Error ? error.message : "The archive request failed." });
     });
     return () => controller.abort();
   }, [path, schema, pin, retry, kind]);

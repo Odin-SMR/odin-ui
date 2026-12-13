@@ -2,20 +2,22 @@ import { formatCount } from "./plots/displayNumbers";
 import { Alert, Box, Button, Link, LinearProgress, Paper, Stack, Typography } from "@mui/material";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
-import { useEffect, useState } from "react";
-import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import type { z } from "zod";
 import { FREQMODE_COLOURS } from "../definitions";
 import { createApiClient, schemas } from "../odinApi/cloud_client";
 import { L2ProductPlots } from "./L2ProductPlots";
 import { OdinCalendar, type ObservationEvent } from "./OdinCalendar";
+import { usePublicL1Dataset, type L1Release } from "../hooks/PublicL1";
+import { useL2Scans } from "../hooks/useL2Scans";
+import { l1ScanUrl, logObservation, scanBackend, scanNumber, v4LogSchema } from "./scanNavigation";
 import { ScanTable } from "./ScanTable";
 import { OdinTrack } from "./plots/OdinTrack";
 
 dayjs.extend(utc);
 const api = createApiClient("/api");
 type FreqModeDays = z.infer<typeof schemas.FreqModeDays>;
-type Scans = z.infer<typeof schemas.Scans>;
 
 export function L2Calendar() {
   const params = useParams<{ year: string; month: string; day: string; fm: string }>();
@@ -28,12 +30,12 @@ export function L2Calendar() {
   const fm = params.fm !== undefined && /^\d+$/.test(params.fm) && Number.isSafeInteger(Number(params.fm)) ? Number(params.fm) : undefined;
   const selected = validDay && fm !== undefined ? { day: requestedDay, fm } : undefined;
   const [calendar, setCalendar] = useState<FreqModeDays>([]);
-  const [scans, setScans] = useState<Scans>([]);
-  const [scanId, setScanId] = useState<number>();
+  const [query, setQuery] = useSearchParams();
+  const requestedScan = scanNumber(query.get("scan"));
+  const backendHint = scanBackend(query.get("backend"));
+  const invalidHint = query.has("backend") && !backendHint;
   const [loading, setLoading] = useState(true);
-  const [loadingScans, setLoadingScans] = useState(false);
   const [error, setError] = useState<string>();
-  const [scanError, setScanError] = useState<string>();
   const [retry, setRetry] = useState(0);
   const dayKey = selected?.day;
   const modeKey = selected?.fm;
@@ -49,18 +51,18 @@ export function L2Calendar() {
     return () => { active = false; controller.abort(); };
   }, [monthKey, validMonth, retry]);
 
-  useEffect(() => {
-    let active = true;
-    const controller = new AbortController();
-    setScans([]); setScanId(undefined); setScanError(undefined);
-    setLoadingScans(dayKey !== undefined && modeKey !== undefined);
-    if (dayKey !== undefined && modeKey !== undefined) api.dayscans_scans_get({ queries: { day: dayKey, fm: modeKey }, signal: controller.signal })
-      .then((data) => { if (active) setScans(data); })
-      .catch(() => { if (active) setScanError("Scans could not be loaded for this day and frequency mode. Try again."); })
-      .finally(() => { if (active) setLoadingScans(false); });
-    return () => { active = false; controller.abort(); };
-  }, [dayKey, modeKey, retry]);
-
+  const { scans, error: scanError, loading: loadingScans } = useL2Scans(dayKey, modeKey, retry);
+  const scanId = scans.some((scan) => scan.scanid === requestedScan) ? requestedScan : undefined;
+  const selectScan = (id: number | undefined) => {
+    if (id !== scanId) setQuery(id === undefined ? {} : { scan: String(id) });
+  };
+  const [logRetry, setLogRetry] = useState(0);
+  const archive = useRef<L1Release | null>(null);
+  const logPath = scanId !== undefined && !invalidHint
+    ? `/rest_api/v4/level1/${modeKey}/${scanId}/Log/${backendHint ? `?${new URLSearchParams({ backend: backendHint })}` : ""}` : null;
+  const log = usePublicL1Dataset(logPath, v4LogSchema, archive, logRetry, "science");
+  const logFailed = !!log.error && log.httpStatus !== 404;
+  const l1 = logObservation(log.data, modeKey, scanId, backendHint);
   const events: ObservationEvent[] = calendar.map((entry) => ({ id: `${entry.day}-${entry.freqmode}`, start: entry.day,
     title: `FM ${entry.freqmode} · ${formatCount(entry.count)} scans`, color: FREQMODE_COLOURS[entry.freqmode], extendedProps: { fm: entry.freqmode } }));
   const choose = (event: ObservationEvent) => {
@@ -82,18 +84,26 @@ export function L2Calendar() {
           {scanId !== undefined && <Link href="#l2-profiles">View profiles for scan {scanId}</Link>}
         </Stack>
       </Box>
+      {!loadingScans && !scanError && query.has("scan") && scanId === undefined && <Alert severity="info">The requested scan is unavailable for this Level 2 observation.</Alert>}
       {loadingScans && <Box role="status"><LinearProgress /><Typography sx={{ mt: 1 }}>Loading Level 2 scans…</Typography></Box>}
       {scanError && <Alert severity="error" action={<Button onClick={() => setRetry(retry + 1)}>Retry</Button>}>{scanError}</Alert>}
       {!loadingScans && !scanError && !scans.length && <Alert severity="info">No scans are stored for this day and frequency mode.</Alert>}
       <Paper variant="outlined" sx={{ p: 2, minHeight: { xs: 440, md: 500 }, display: "flex", flexDirection: "column" }}>
         <Typography component="h2" variant="h6" sx={{ mb: 1 }}>Scan start locations</Typography>
-        <OdinTrack key={`${dayKey}/${modeKey}`} data={scans} scanid={scanId} selectedScanid={setScanId} loading={loadingScans} />
+        <OdinTrack key={`${dayKey}/${modeKey}`} data={scans} scanid={scanId} selectedScanid={selectScan} loading={loadingScans} />
       </Paper>
-      <Box id="l2-profiles" tabIndex={-1} sx={{ scrollMarginTop: 100 }}><L2ProductPlots scanid={scanId} day={selected.day} /></Box>
+      <Stack id="l2-profiles" tabIndex={-1} spacing={1} sx={{ scrollMarginTop: 100 }}>
+        {l1 && scanId !== undefined && <Link sx={{ alignSelf: "flex-start" }} component={RouterLink} to={`${l1ScanUrl(l1, scanId)}#l1-observation`}>Level 1 data for scan {scanId}</Link>}
+        {logFailed && <Alert severity="warning" action={<Button onClick={() => setLogRetry(value => value + 1)}>Retry Level 1 lookup</Button>}>Level 1 data availability could not be checked. {log.error}</Alert>}
+        {scanId !== undefined && !logFailed && !log.loading && !l1 && <Alert severity="info">{query.has("backend")
+          ? "No matching Level 1 log was found for the requested backend. Its scan ZPT cannot be verified."
+          : "No matching Level 1 scan was found."}</Alert>}
+        <L2ProductPlots scanid={scanId} day={selected.day} fm={query.has("backend") && !l1 ? undefined : selected.fm} backend={l1 && backendHint ? l1.backend : undefined} />
+      </Stack>
       {!!scans.length && <Box component="section" id="l2-scans" aria-labelledby="l2-scans-heading">
         <Typography component="h2" variant="h6" id="l2-scans-heading" gutterBottom>Scan list · {scans.length} records</Typography>
         <ScanTable rows={scans} selected={scanId} onSelect={(id) => {
-            setScanId(id);
+            selectScan(id);
             requestAnimationFrame(() => document.getElementById("l2-profiles")?.focus());
           }} />
       </Box>}

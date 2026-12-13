@@ -5,8 +5,9 @@ import { Link as RouterLink } from "react-router-dom";
 import { PageIntro } from "./PageIntro";
 
 const repository = "https://github.com/Odin-SMR/odin-mcp";
-const release = `${repository}/releases/tag/v0.2.0`;
-const install = `uv tool install --python 3.13 ${repository}/releases/download/v0.2.0/odin_mcp-0.2.0-py3-none-any.whl`;
+const version = "0.2.1";
+const release = `${repository}/releases/tag/v${version}`;
+const install = `uv tool install --python 3.13 ${repository}/releases/download/v${version}/odin_mcp-${version}-py3-none-any.whl`;
 const clientConfig = JSON.stringify({ servers: { "odin-mcp": { type: "stdio", command: "odin-mcp", args: [] } } }, null, 2);
 function CopyBlock({ label, text }: { label: string; text: string }) {
   const [status, setStatus] = useState("");
@@ -44,9 +45,9 @@ export default function OdinMcp() {
     <Box component="section" aria-labelledby="installation" sx={sectionSx}>
       <Typography id="installation" component="h2" variant="h5" gutterBottom>1. Install Odin MCP</Typography>
       <Typography>Choose an AI application that supports local MCP servers over <code>stdio</code>. <Link href="https://docs.astral.sh/uv/getting-started/installation/">Install uv</Link>, then run this command in a terminal.</Typography>
-      <CopyBlock label="Install Odin MCP v0.2.0" text={install} />
+      <CopyBlock label={`Install Odin MCP v${version}`} text={install} />
       <Typography variant="body2" color="text.secondary">The command installs the <Link href={release}>official release</Link> with Python 3.13. Public file access requires an internet connection and is anonymous. Your assistant supplies the model.</Typography>
-      <Typography variant="body2" sx={{ mt: 1.5 }}>If your terminal cannot find <code>odin-mcp</code>, run <code>uv tool update-shell</code> and restart your client. For upgrades and pip installation, see the <Link href={`${repository}/blob/v0.2.0/README.md#install`}>installation reference</Link>.</Typography>
+      <Typography variant="body2" sx={{ mt: 1.5 }}>If your terminal cannot find <code>odin-mcp</code>, run <code>uv tool update-shell</code> and restart your client. For upgrades and pip installation, see the <Link href={`${repository}/blob/v${version}/README.md#install`}>installation reference</Link>.</Typography>
     </Box>
     <Box component="section" aria-labelledby="running" sx={sectionSx}>
       <Typography id="running" component="h2" variant="h5" gutterBottom>2. Connect your assistant</Typography>
@@ -62,10 +63,10 @@ export default function OdinMcp() {
       <Typography>Guidance works offline after setup. File previews use public HTTPS and download the selected file. Your assistant can send the returned rows to its model provider.</Typography>
       <CopyBlock label="File preview question" text="Use Odin MCP to list one March 2019 file in ALL-Strat-v3.0.0, FM 1, stnd, O3-501GHz-20to50km. Show five rows, their units and the source URL." />
       <Typography variant="body2">March 2019 selects a storage month. Check the observation times in the file. Five rows may cover only part of one profile. Preserve quality flags, processing identity and uncertainty with the data.</Typography>
-      <Typography sx={{ mt: 2 }}>For analysis planning, quality screening and code generation, use the <Link href={`${repository}/blob/v0.2.0/docs/llm-guide.md`}>Odin LLM guide</Link>. Run scripts and make figures in your own analysis environment.</Typography>
+      <Typography sx={{ mt: 2 }}>For analysis planning, quality screening and code generation, use the <Link href={`${repository}/blob/v${version}/docs/llm-guide.md`}>Odin LLM guide</Link>. Run scripts and make figures in your own analysis environment.</Typography>
     </Box>
     <Box sx={{ ...sectionSx, pt: 2, borderTop: 1, borderColor: "divider" }}>
-      <Link href={`${repository}/blob/v0.2.0/README.md`}>Odin MCP setup and tool reference</Link>
+      <Link href={`${repository}/blob/v${version}/README.md`}>Odin MCP setup and tool reference</Link>
     </Box>
   </Container>;
 }

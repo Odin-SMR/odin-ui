@@ -12,14 +12,18 @@ import type z from "zod";
 import { createApiClient, schemas } from "../odinApi/cloud_client";
 import { L2Card } from "./L2Card";
 import { L2Plot, type ProfileStyle } from "./L2Plot";
+import { ScanZpt } from "./ScanZpt";
 
 const api = createApiClient("/api");
 type Products = z.infer<typeof schemas.Products>;
 
-export function L2ProductPlots({ scanid, day }: { scanid?: number; day?: string }) {
+export function L2ProductPlots({ scanid, day, fm, backend }: { scanid?: number; day?: string; fm?: number; backend?: string }) {
   const [style, setStyle] = useState<ProfileStyle>("line");
   if (scanid === undefined || !day) return <Alert severity="info">Select a scan to view its retrieved atmospheric profiles.</Alert>;
-  return <ProductRequest key={`${day}/${scanid}`} scanid={scanid} day={day} style={style} setStyle={setStyle} />;
+  return <Stack spacing={2}>
+    <ProductRequest key={`${day}/${scanid}`} scanid={scanid} day={day} style={style} setStyle={setStyle} />
+    {fm !== undefined && <ScanZpt key={`${fm}/${scanid}/${backend ?? ""}`} fm={fm} scanid={scanid} backend={backend} />}
+  </Stack>;
 }
 
 function ProductRequest({ scanid, day, style, setStyle }: {

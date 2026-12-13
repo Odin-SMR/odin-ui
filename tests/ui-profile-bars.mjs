@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { launchBrowser } from './browser-launcher.mjs';
+import { servePublicCalendar } from './public-calendar-fixture.mjs';
 
 const origin = process.env.ODIN_UI_URL ?? 'http://127.0.0.1:5173';
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(new URL(origin).hostname));
@@ -43,6 +44,7 @@ try {
         const url = new URL(route.request().url());
         if (url.origin !== new URL(origin).origin) { receipt.blocked.push(url.href); return route.abort(); }
         if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/rest_api/')) return route.continue();
+        if (await servePublicCalendar(route)) return;
         let body;
         if (url.pathname === '/api/calendar') body = [{ day: '2015-01-11', freqmode: 1, count: 1 }];
         if (url.pathname === '/api/scans') body = [{ scanid: 1000, lat: 30, lon: -10 }];

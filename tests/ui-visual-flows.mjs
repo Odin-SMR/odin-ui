@@ -200,9 +200,14 @@ try {
     await fit(); await screenshot("l2-touch-profile"); await dismiss(profile);
     assert.ok((await page.evaluate(() => window.odinTouchEvents)).some((event) => event.type === "touch" && event.plot === "O3 touch fixture retrieval profile"));
     const secondScan = l2map.getByRole("button", { name: "Select scan 1001, latitude -10.00°, longitude 10.00°", exact: true });
-    await secondScan.focus(); await page.keyboard.press("Enter"); await settle();
+    await secondScan.focus(); await page.keyboard.press("Enter");
+    await page.waitForURL(url => url.searchParams.get("scan") === "1001");
+    await l2map.getByRole("button", { name: /Select scan 1001,/, pressed: true }).waitFor();
+    await settle();
     assert.equal(await secondScan.getAttribute("aria-pressed"), "true");
     assert.match(receipt.requests.filter((request) => request.url.startsWith("/api/products")).at(-1).url, /scanid=1001/);
+    await page.getByText("No archived ZPT profile was returned for this scan.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Download scan ZPT (JSON)" }).count(), 0);
     assert.equal(await page.getByText("Level 1 · 20 km · 2 ppmv", { exact: true }).count(), 0, "Previous scan pin does not leak into the new profile");
     receipt.checks.push({ width, route: "/level2/calendar/2015/1/11/1", checks: ["touch selects an initially unselected scan", "touch opens persistent profile inspector with raw and converted values", "Escape restores profile focus", "keyboard selects another scan and requests its identity", "profile inspector fits viewport"] });
     await page.goto(origin + "/level1/calendar"); await settle();
@@ -217,6 +222,19 @@ try {
     const geometry = page.locator('svg[aria-label="Solar zenith angle in degrees by scan start time UTC"]'); await geometry.waitFor();
     await checkMapContainment(geometry.locator('xpath=ancestor::*[contains(@class,"MuiPaper-root")][1]'), "/level1/calendar", "geometry");
     receipt.checks.push({ width, route: "/level1/calendar", checks: ["day/mode selection retains linked map/geometry", "map and geometry contain controls/readouts at100/200% text", "panel sizing settles without growth feedback"] });
+    const toProfiles = page.locator('a[href^="/level2/calendar/"][href*="scan=1000"]');
+    await toProfiles.tap();
+    const zpt = page.getByRole("region", { name: "Scan ZPT", exact: true });
+    await zpt.getByRole("img", { name: "Scan ZPT temperature by altitude" }).waitFor();
+    await zpt.getByRole("img", { name: "Scan ZPT pressure by altitude" }).waitFor();
+    await page.reload();
+    await zpt.getByRole("button", { name: "Download scan ZPT (JSON)" }).waitFor();
+    await page.locator('a[href^="/level1/calendar?"][href*="scan=1000"]').tap();
+    await page.getByRole("link", { name: "Scan 1000 log (JSON)" }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("backend"), "AC2");
+    await page.goBack();
+    await zpt.getByRole("img", { name: "Scan ZPT pressure by altitude" }).waitFor();
+    receipt.checks.push({ width, route: "/level2/calendar/2015/1/11/1", checks: ["L1 and L2 scan links preserve scan 1000 and backend AC2", "refresh and browser back restore both ZPT plots"] });
     await context.close(); currentPage = null;
   }
   assert.deepEqual(receipt.blocked, [], "No external or unhandled scientific requests");
