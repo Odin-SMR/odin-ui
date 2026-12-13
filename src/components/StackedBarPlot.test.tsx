@@ -3,12 +3,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import StackedBarPlot, { FrequencyTimelinePlot } from "./StackedBarPlot";
 import StackedBarPlotCompare from "./StackedBarPlottCompare";
-import type { TotalResponse, YearResponse } from "../hooks/Level1Stats";
+import { useFrequencyModeData, type GroupedRow, type TotalResponse, type YearResponse } from "../hooks/Level1Stats";
 
 vi.mock("@visx/responsive", () => ({ useParentSize: () => ({ parentRef: () => {}, width: 800, height: 300 }) }));
 let container: HTMLDivElement;
 let root: Root;
 const annual = (Data: TotalResponse["Data"]): TotalResponse => ({ Data, Years: [2015] });
+function TimelineView({ year = null, level2 = [] }: { year?: number | null; level2?: GroupedRow[] }) {
+  const timeline = useFrequencyModeData(year);
+  return year === null ? <StackedBarPlot timeline={timeline} /> : <StackedBarPlotCompare timeline={timeline} level2={level2} />;
+}
 const render = async (element: ReactNode) => {
   await act(async () => { root.render(element); await new Promise((resolve) => setTimeout(resolve, 10)); });
 };
@@ -120,16 +124,16 @@ describe("honest timeline visualization", () => {
   it("both public wrappers retain their default PG routes and show HTTP errors", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("{}", { status: 503 }));
     vi.stubGlobal("fetch", fetch);
-    await render(<StackedBarPlot />);
+    await render(<TimelineView />);
     expect(container.textContent).toContain("HTTP 503");
     expect(fetch.mock.calls[0][0]).toBe("/rest_api/v5/statistics/freqmode/timeline/");
-    await render(<StackedBarPlotCompare year={2015} level2={[]} />);
+    await render(<TimelineView year={2015} />);
     expect(container.textContent).toContain("HTTP 503");
     expect(fetch.mock.calls[1][0]).toBe("/rest_api/v5/statistics/freqmode/timeline/?year=2015");
   });
   it("keeps independent Level 2 counts accessible when Level 1 provenance is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ Year: 2015, Months: [1], Data: {} }))));
-    await render(<StackedBarPlotCompare year={2015} level2={[{ group: 1, "1": 7, "2": null }]} />);
+    await render(<TimelineView year={2015} level2={[{ group: 1, "1": 7, "2": null }]} />);
     expect(container.textContent).toContain("unverified S3 snapshot");
     expect(container.querySelector("caption")?.textContent).toContain("Level 2 scan counts");
     expect(Array.from(container.querySelectorAll("td"), cell => cell.textContent)).toEqual(["7", "Missing"]);
@@ -144,7 +148,7 @@ describe("honest timeline visualization", () => {
     { name: "invalid monthly axes", year: 2015, response: { Year: 2015, Months: [13], Data: { "1": [[13, 10]] } } },
   ])("the hook renders unavailable for $name without plotting discarded or ambiguous values", async ({ year, response }) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(response))));
-    await render(year === null ? <StackedBarPlot /> : <StackedBarPlotCompare year={year} level2={[]} />);
+    await render(<TimelineView year={year} />);
     expect(container.textContent).toContain("Statistics unavailable: Statistics returned an unsupported timeline format.");
     expect(container.querySelector('svg[aria-label*="frequency-mode timeline"]')).toBeNull();
     expect(container.querySelector('[data-count-state]')).toBeNull();

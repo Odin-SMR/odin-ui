@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { FREQMODE_COLOURS, FREQMODE_INFO_TEXT } from "../definitions";
+import { FREQMODES, FREQMODE_COLOURS, FREQMODE_INFO_TEXT } from "../definitions";
 
 const integerRangeError = "Timeline counts cannot be displayed exactly outside the JavaScript safe integer range.";
 const exactInteger = z.number().int().refine(Number.isSafeInteger, integerRangeError);
@@ -31,6 +31,7 @@ export type TotalResponse = z.infer<typeof totalTimelineSchema>;
 export type YearResponse = z.infer<typeof yearTimelineSchema>;
 export type TimelineResponse = TotalResponse | YearResponse;
 export type TimelineCount = number | null;
+export type GroupedRow = { group: number } & Record<string, TimelineCount>;
 export type TimelineSegment = { group: number; key: string; value: number; start: number; end: number };
 export type TimelineMissing = { group: number; key: string };
 export type TimelineStack = {
@@ -39,6 +40,13 @@ export type TimelineStack = {
 };
 
 export const timelineGroups = (data: TimelineResponse) => "Years" in data ? data.Years : data.Months;
+export function timelineModeKeys(data: TimelineResponse, level2?: GroupedRow[]) {
+  const keys = Object.keys(data.Data);
+  return level2 === undefined ? keys : Array.from(new Set([
+    ...FREQMODES.map(String), ...keys,
+    ...level2.flatMap(row => Object.keys(row).filter(key => key !== "group")),
+  ]));
+}
 export function timelineCount(data: TimelineResponse, group: number, key: string): TimelineCount {
   const pair = data.Data[key]?.find(([period]) => period === group);
   // An absent period is zero; a present SQL all-NULL SUM is still NULL.
@@ -80,11 +88,12 @@ export function timelineStack(groups: number[], keys: string[], count: (group: n
 
 const emptySeries = (year: number | null): TimelineResponse => year === null
   ? { Data: {}, Years: [] } : { Data: {}, Months: [], Year: year };
-type RequestState = { manifestUrl?: string; year: number | null; series: TimelineResponse; loading: boolean; error: string | null };
+export type TimelineRequest = { manifestUrl?: string; year: number | null; series: TimelineResponse; loading: boolean; error: string | null };
 
-export function useFrequencyModeData(year: number | null) {
-  const [state, setState] = useState<RequestState>({ year, series: emptySeries(year), loading: true, error: null });
+export function useFrequencyModeData(year: number | null, enabled = true): TimelineRequest {
+  const [state, setState] = useState<TimelineRequest>({ year, series: emptySeries(year), loading: true, error: null });
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     setState({ year, series: emptySeries(year), loading: true, error: null });
     const getData = async () => {
@@ -113,6 +122,6 @@ export function useFrequencyModeData(year: number | null) {
     };
     void getData();
     return () => controller.abort();
-  }, [year]);
+  }, [year, enabled]);
   return Object.is(state.year, year) ? state : { year, series: emptySeries(year), loading: true, error: null };
 }

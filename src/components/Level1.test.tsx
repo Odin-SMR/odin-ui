@@ -10,7 +10,7 @@ vi.mock("./StackedBarPlot", () => ({ default: ({ updateYear }: { updateYear: (ye
 vi.mock("./StackedBarPlottCompare", () => ({ default: ({ level2 }: { level2: unknown }) => <pre data-comparison="true">{JSON.stringify(level2)}</pre> }));
 let container: HTMLDivElement, root: Root;
 const mount = async () => { await act(async () => { root.render(<Level1 />); await new Promise((resolve) => setTimeout(resolve, 10)); }); };
-beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); client.request.mockReset(); client.navigate.mockReset(); client.year = "2015"; container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
+beforeEach(() => { vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status: 503 }))); client.request.mockReset(); client.navigate.mockReset(); client.year = "2015"; container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container); });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
 describe("existing Level1 caller preserves Level2 failure information", () => {

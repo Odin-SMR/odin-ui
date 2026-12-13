@@ -23,16 +23,14 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import { useTheme } from "@mui/material/styles";
 import { useEffect, useId, useState, type MouseEvent } from "react";
-import { FREQMODES } from "../definitions";
 import {
-  timelineCount, timelineGroups, timelineModeInfo, timelineStack, useFrequencyModeData,
-  type TimelineCount, type TimelineResponse,
+  timelineCount, timelineGroups, timelineModeInfo, timelineModeKeys, timelineStack,
+  type GroupedRow, type TimelineCount, type TimelineRequest, type TimelineResponse,
 } from "../hooks/Level1Stats";
 
-type ComparisonRow = { group: number } & Record<string, TimelineCount>;
 type PlotProps = {
   data: TimelineResponse; loading: boolean; error: string | null;
-  updateYear?: (year: number) => void; level2?: ComparisonRow[];
+  updateYear?: (year: number) => void; level2?: GroupedRow[]; selectedModes?: string[] | null;
 };
 type TooltipData = {
   group: number; key: string; valueL1: TimelineCount; valueL2: TimelineCount; ratio: number | null;
@@ -43,7 +41,7 @@ const showBand = (band: string) => band.replace(/\d+(?:\.\d+)?/g, value => forma
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** Shared rendering keeps annual and comparison timelines on the same count contract. */
-export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2 }: PlotProps) {
+export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2, selectedModes }: PlotProps) {
   const theme = useTheme();
   const { parentRef, width } = useParentSize();
   const [tableOpen, setTableOpen] = useState(false);
@@ -53,7 +51,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   const tooltipId = useId();
   const [tooltipData, setTooltipData] = useState<TooltipData>();
   const hovered = tooltipData ? `${tooltipData.group}-${tooltipData.key}-${tooltipData.level}` : null;
-  useEffect(() => { setPinned(undefined); setInspectOpen(false); setTooltipData(undefined); }, [data, loading]);
+  useEffect(() => { setPinned(undefined); setInspectOpen(false); setTooltipData(undefined); }, [data, loading, selectedModes]);
   useEffect(() => {
     // Focus can scroll an offscreen bar into view. Retain its live element
     // anchor while dismissing pointer coordinates that become stale on scroll.
@@ -69,19 +67,19 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
       window.removeEventListener("keydown", dismissOnEscape);
     };
   }, []);
-  const groups = timelineGroups(data), keys = Object.keys(data.Data);
+  const groups = timelineGroups(data);
+  const visible = (key: string) => selectedModes?.includes(key) ?? true;
+  const keys = Object.keys(data.Data).filter(visible);
   const compare = level2 !== undefined;
-  const l2Keys = Array.from(new Set([...FREQMODES.map(String), ...keys,
-    ...(level2 ?? []).flatMap((row) => Object.keys(row).filter((key) => key !== "group"))]));
+  const legendKeys = compare ? timelineModeKeys(data, level2).filter(visible) : keys;
   const getL1 = (group: number, key: string) => timelineCount(data, group, key);
   const getL2 = (group: number, key: string): TimelineCount => {
     const row = level2?.find((entry) => entry.group === group);
     return row?.[key] ?? null;
   };
   const l1 = timelineStack(groups, keys, getL1);
-  const l2 = compare ? timelineStack(groups, l2Keys, getL2) : null;
+  const l2 = compare ? timelineStack(groups, legendKeys, getL2) : null;
   const countMissing = l1.missing.length + (l2?.missing.length ?? 0);
-  const legendKeys = compare ? l2Keys : keys;
   // Only the plotting viewport has a bounded height. Text and controls stay in
   // natural flow, including at enlarged text sizes; measuring their height here
   // would feed it back through ResizeObserver and repeatedly grow the chart.
@@ -128,7 +126,10 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   const widthMeasure = <div ref={parentRef} aria-hidden="true" />;
   if (loading) return <Box sx={boxStyle}>{widthMeasure}<Typography role="status">Loading Level 1 statistics…</Typography></Box>;
   if (plotError) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="error">Statistics unavailable: {plotError}</Alert></Box>;
-  if (!groups.length || (!keys.length && !level2?.length)) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="info">No frequency-mode records are stored for this interval.</Alert></Box>;
+  if (!groups.length || (!Object.keys(data.Data).length && !level2?.length)) return <Box sx={boxStyle}>{widthMeasure}<Alert severity="info">No frequency-mode records are stored for this interval.</Alert></Box>;
+  if (!legendKeys.length) return <Box sx={boxStyle}>{widthMeasure}<Typography role="status" sx={{ py: 2 }}>
+    {selectedModes?.length ? "No records for the selected frequency modes in this interval." : "Select a frequency mode to display counts."}
+  </Typography></Box>;
 
   return <Box sx={boxStyle}>
     {widthMeasure}
@@ -218,7 +219,7 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
         <TableBody>{groups.flatMap((group) => legendKeys.map((key) => <TableRow key={`${group}-${key}`}><TableCell>{group}</TableCell><TableCell>{timelineModeInfo(key).label}</TableCell><TableCell align="right">{formatCount(getL1(group, key))}</TableCell>{compare && <TableCell align="right">{formatCount(getL2(group, key))}</TableCell>}{updateYear && <TableCell><Button size="small" onClick={() => { updateYear(group); setTableOpen(false); }}>View {group}</Button></TableCell>}</TableRow>))}</TableBody>
       </Table></TableContainer></DialogContent><DialogActions>
         <Button onClick={() => saveJson(compare ? { level1: data, level2 } : data,
-          `odin-scan-counts-${"Years" in data ? "annual" : data.Year}.json`, stringifyPilotJson)}>Download counts JSON</Button>
+          `odin-scan-counts-${"Years" in data ? "annual" : data.Year}.json`, stringifyPilotJson)}>Download counts JSON{selectedModes && " (all modes)"}</Button>
         <Button onClick={() => setTableOpen(false)}>Close</Button>
       </DialogActions>
     </Dialog>
@@ -245,10 +246,12 @@ export function FrequencyTimelinePlot({ data, loading, error, updateYear, level2
   </Box>;
 }
 
-export default function StackedBarPlot({ updateYear }: { updateYear?: (year: number) => void }) {
-  const { series, loading, error, manifestUrl } = useFrequencyModeData(null);
+export default function StackedBarPlot({ timeline, updateYear, selectedModes }: {
+  timeline: TimelineRequest; updateYear?: (year: number) => void; selectedModes?: string[] | null;
+}) {
+  const { series, loading, error, manifestUrl } = timeline;
   return <>
     {manifestUrl && <Link href={manifestUrl} variant="body2">Level 1 statistics manifest</Link>}
-    <FrequencyTimelinePlot data={series} loading={loading} error={error} updateYear={updateYear} />
+    <FrequencyTimelinePlot data={series} loading={loading} error={error} updateYear={updateYear} selectedModes={selectedModes} />
   </>;
 }

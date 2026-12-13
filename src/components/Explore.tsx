@@ -3,9 +3,11 @@ import { Box, Container, Link, Typography } from "@mui/material";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import { PageIntro } from "./PageIntro";
 import StackedBarPlot from "./StackedBarPlot";
+import { useFrequencyModeData } from "../hooks/Level1Stats";
 
 export default function Explore() {
   const navigate = useNavigate();
+  const annual = useFrequencyModeData(null);
   return <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
     <PageIntro title="Explore data">Choose an observation, then select a scan from its map or list.</PageIntro>
     <Box sx={{ display: "grid", gridTemplateColumns: { sm: "1fr 1fr" }, gap: { xs: 2, sm: 4 }, mb: 4 }}>
@@ -27,7 +29,7 @@ export default function Explore() {
         Counts show archived Level 1 scans by frequency mode. Select a year to see the monthly distribution.
         Level 2 product coverage varies.
       </Typography>
-      <StackedBarPlot updateYear={year => navigate(`/level1/statistics/${year}`)} />
+      <StackedBarPlot timeline={annual} updateYear={year => navigate(`/level1/statistics/${year}`)} />
     </Box>
     <Link component={RouterLink} to="/instrument#smr-diagram-title" sx={{ display: "inline-block", mt: 2 }}>Diagram of how SMR spectra become profiles →</Link>
   </Container>;

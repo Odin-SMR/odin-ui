@@ -14,6 +14,7 @@ const months = Array.from({ length: 12 }, (_, index) => index + 1);
 const annual = { Years: years, Data: {
   "1": years.map((year, index) => [year, year === 2019 ? 0 : 12000 + index * 1000]),
   "2": years.map((year, index) => [year, year === 2019 ? 0 : 6000 + index * 500]),
+  "null": [[2001, null]],
 } };
 const monthly = { Year: 2023, Months: months, Data: {
   "1": months.map((month) => [month, 1200 + month * 100]),
@@ -196,6 +197,62 @@ try {
   await page.keyboard.press("Enter");
   await page.waitForURL("**/level1/statistics/2023");
   receipt.interactions.push("Annual bar click and keyboard year activation navigate directly to the chosen month comparison");
+
+  const filterButton = page.getByRole("button", { name: "Frequency modes", exact: true });
+  const picker = page.getByRole("dialog", { name: "Frequency modes" });
+  const visibleModes = (chart) => chart.locator("[data-mode]").evaluateAll((marks) =>
+    [...new Set(marks.map((mark) => mark.getAttribute("data-mode")))].sort());
+  await page.goto(`${origin}/level1/statistics`);
+  const annualBar = annualChart().locator('rect[data-group="2025"][data-mode="2"]');
+  await annualBar.waitFor();
+  const originalHeight = Number(await annualBar.getAttribute("height"));
+  await filterButton.focus();
+  await page.keyboard.press("Enter");
+  assert.ok(await picker.getByRole("checkbox", { name: "Unspecified frequency mode", exact: true }).isChecked());
+  await picker.getByRole("button", { name: "Clear all", exact: true }).click();
+  const fm2 = picker.getByRole("checkbox", { name: "FM 2", exact: true });
+  await fm2.focus();
+  await page.keyboard.press("Space");
+  assert.ok(await fm2.isChecked());
+  await page.keyboard.press("Escape");
+  await annualBar.waitFor();
+  assert.deepEqual(await visibleModes(annualChart()), ["2"]);
+  assert.ok(Number(await annualBar.getAttribute("height")) > originalHeight, "Annual axis rescales for FM 2");
+
+  await annualChart().locator('[data-year-target="2023"]').focus();
+  await page.keyboard.press("Enter");
+  const monthBar = monthlyChart().locator('rect[data-group="1"][data-mode="2"][data-level="2"]');
+  await monthBar.waitFor();
+  assert.deepEqual(await visibleModes(monthlyChart()), ["2"]);
+  assert.deepEqual(await visibleModes(annualChart()), ["2"]);
+  assert.equal(await monthBar.getAttribute("data-count"), "325");
+  const tableButton = page.getByRole("button", { name: "View count table", exact: true });
+  await tableButton.first().click();
+  const table = page.getByRole("table", { name: "Frequency mode counts" });
+  const tableModes = await table.locator("tbody tr td:nth-child(2)").allTextContents();
+  assert.deepEqual(tableModes, months.map(() => "2"));
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await filterButton.click();
+  await picker.getByRole("checkbox", { name: "FM 1", exact: true }).check();
+  await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+  assert.deepEqual(await visibleModes(annualChart()), ["1", "2"]);
+  assert.deepEqual(await visibleModes(monthlyChart()), ["1", "2"]);
+  assert.ok((await measure()).width <= 390, "Selected modes fit on mobile");
+  await page.getByRole("button", { name: "Clear comparison", exact: true }).click();
+  await annualBar.waitFor();
+  assert.deepEqual(await visibleModes(annualChart()), ["1", "2"]);
+  await filterButton.click();
+  await picker.getByRole("button", { name: "Clear all", exact: true }).click();
+  await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+  assert.deepEqual(await visibleModes(annualChart()), []);
+  await filterButton.click();
+  await picker.getByRole("button", { name: "Select all", exact: true }).click();
+  await picker.getByRole("button", { name: "Close Frequency modes" }).click();
+  await annualBar.waitFor();
+  assert.deepEqual(await visibleModes(annualChart()), ["1", "2", "null"]);
+  receipt.interactions.push("Mode filtering rescales counts, follows year navigation, supports keyboard and mobile multi-selection, and resets to all modes");
   assert.deepEqual(receipt.errors, []);
   receipt.completed = true;
   console.log(JSON.stringify({ cases: receipt.cases.length, interactions: receipt.interactions, errors: receipt.errors }, null, 2));
