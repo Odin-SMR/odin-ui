@@ -13,7 +13,7 @@ const archiveRoot = "https://odin-smr.org/rest_api/migration/v1";
 const l2Endpoints = [
   { path: "/calendar?year=2015&month=1", description: "Find available UTC days and frequency modes for a month. Returns an array of day, freqmode and count objects." },
   { path: "/scans?day={YYYY-MM-DD}&fm={freqmode}", description: "Use a day and frequency mode from the calendar. Returns an array of scanid, lat and lon objects." },
-  { path: "/products?day={YYYY-MM-DD}&scanid={scanid}", description: "Use a scan ID from the scan list and the same day. Returns an array of products, each with name, scanid and data." },
+  { path: "/products?day={YYYY-MM-DD}&scanid={scanid}&fm={freqmode}", description: "Use the same UTC day and frequency mode as the scan list. Each product includes its name, scan ID and data. A request without fm succeeds when one mode matches. HTTP 409 lists the available modes when the scan ID occurs in multiple modes that day." },
 ];
 
 const l1Endpoints = [
@@ -42,9 +42,9 @@ scans = get("scans", day=entry["day"], fm=entry["freqmode"])
 scan_id = scans[0]["scanid"]
 
 # Save the response unchanged and retain the request URL.
-query = urlencode({"day": entry["day"], "scanid": scan_id})
+query = urlencode({"day": entry["day"], "scanid": scan_id, "fm": entry["freqmode"]})
 url = f"{BASE}/products?{query}"
-filename = f"odin-l2-{entry['day']}-{scan_id}"
+filename = f"odin-l2-{entry['day']}-fm{entry['freqmode']}-{scan_id}"
 with urlopen(url, timeout=60) as response:
     Path(f"{filename}.json").write_bytes(response.read())
 Path(f"{filename}-request.txt").write_text(url + "\\n")

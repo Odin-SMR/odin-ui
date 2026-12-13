@@ -156,7 +156,7 @@ try {
       const downloadedProduct = JSON.parse(await readFile(await fullProduct.path(), 'utf8'));
       assert.deepEqual(downloadedProduct, product);
       assert.ok(Object.is(downloadedProduct.data.vmr.at(-1), -0));
-      assert.equal(await page.getByRole('link', { name: 'Source response (JSON)' }).getAttribute('href'), '/api/products?day=2015-01-11&scanid=1000');
+      assert.equal(await page.getByRole('link', { name: 'Source response (JSON)' }).getAttribute('href'), '/api/products?day=2015-01-11&scanid=1000&fm=1');
       await card.getByRole('button', { name: 'Zoom +', exact: true }).click();
       await card.getByRole('button', { name: 'Reset', exact: true }).click();
       const clearOverlays = async () => {

@@ -158,12 +158,22 @@ const endpoints = makeApi([
         type: "Query",
         schema: z.number().int(),
       },
+      {
+        name: "fm",
+        type: "Query",
+        schema: z.number().int().nullish(),
+      },
     ],
     response: z.array(Product),
     errors: [
       {
         status: 404,
         description: `Not Found`,
+        schema: z.object({ detail: z.string() }).strict().passthrough(),
+      },
+      {
+        status: 409,
+        description: `More than one frequency mode matches. Specify fm.`,
         schema: z.object({ detail: z.string() }).strict().passthrough(),
       },
       {

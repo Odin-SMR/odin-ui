@@ -98,7 +98,7 @@ export function L2Calendar() {
         {scanId !== undefined && !logFailed && !log.loading && !l1 && <Alert severity="info">{query.has("backend")
           ? "No matching Level 1 log was found for the requested backend. Its scan ZPT cannot be verified."
           : "No matching Level 1 scan was found."}</Alert>}
-        <L2ProductPlots scanid={scanId} day={selected.day} fm={query.has("backend") && !l1 ? undefined : selected.fm} backend={l1 && backendHint ? l1.backend : undefined} />
+        <L2ProductPlots scanid={scanId} day={selected.day} fm={selected.fm} deferZpt={query.has("backend") && !l1} backend={l1 && backendHint ? l1.backend : undefined} />
       </Stack>
       {!!scans.length && <Box component="section" id="l2-scans" aria-labelledby="l2-scans-heading">
         <Typography component="h2" variant="h6" id="l2-scans-heading" gutterBottom>Scan list · {scans.length} records</Typography>

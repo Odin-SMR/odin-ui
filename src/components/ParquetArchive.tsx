@@ -103,6 +103,10 @@ export function ParquetArchive() {
         Snapshot {index.snapshot_id} · {index.generated_at} · {index.groups.reduce((sum, entry) => sum + entry.file_count, 0).toLocaleString("en-US")} files · {formatBytes(index.groups.reduce((sum, entry) => sum + entry.size_bytes, 0))}<br />
         Scope: {index.source_scope}
       </Typography>
+      {index.groups.some((entry) => entry.level === "L2I") && <Box>
+        <Link href={`/parquet/archive/${index.snapshot_id}/batch-manifest.json`}>Batch profile and diagnostic file manifest</Link>
+        {" · "}<Link href={`/parquet/archive/${index.snapshot_id}/run-files.csv.gz`}>Retrieval run to file mapping (CSV.gz)</Link>
+      </Box>}
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
         <Box><Typography component="label" htmlFor="archive-project">Processing project</Typography>
           <Box component="select" id="archive-project" value={project} sx={selectStyle} onChange={(event) => { setProjectId(event.target.value); setGroupId(""); resetPartition(); }}>
